@@ -101,9 +101,9 @@ interface ManifestFields {
  * object literal, an imported `cumulocity.json`). Other fields are kept in
  * the application's `manifest` as given.
  */
-export type C8yMicroserviceManifest
-  = | ManifestFields
-    | (Omit<ManifestFields, 'provider'> & { provider?: { name?: string, [field: string]: unknown }, [field: string]: unknown })
+export type C8yMicroserviceManifest =
+  | ManifestFields
+  | (Omit<ManifestFields, 'provider'> & { provider?: { name?: string, [field: string]: unknown }, [field: string]: unknown })
 
 function nextApplicationId(data: TenantData): string {
   let id: string
