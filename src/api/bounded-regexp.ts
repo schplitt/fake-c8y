@@ -22,14 +22,14 @@
  */
 const MATCH_LIMIT = 250_000
 
-type Node
-  = | { kind: 'atom', source: string }
-    | { kind: 'seq', items: Node[] }
-    | { kind: 'alt', options: Node[] }
-    | { kind: 'group', index: number | undefined, body: Node }
-    | { kind: 'look', behind: boolean, negate: boolean, body: Node }
-    | { kind: 'repeat', body: Node, min: number, max: number, greedy: boolean }
-    | { kind: 'backref', ref: string }
+type Node =
+  | { kind: 'atom', source: string }
+  | { kind: 'seq', items: Node[] }
+  | { kind: 'alt', options: Node[] }
+  | { kind: 'group', index: number | undefined, body: Node }
+  | { kind: 'look', behind: boolean, negate: boolean, body: Node }
+  | { kind: 'repeat', body: Node, min: number, max: number, greedy: boolean }
+  | { kind: 'backref', ref: string }
 
 type Continuation = (position: number) => boolean
 type Matcher = (position: number, next: Continuation) => boolean

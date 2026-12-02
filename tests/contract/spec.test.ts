@@ -579,8 +579,7 @@ describe('the fake tenant against the OpenAPI spec', { concurrent: false }, () =
     const unseen = (Object.keys(C8Y_ENDPOINTS) as C8yEndpoint[]).flatMap((endpoint) =>
       Object.keys((spec.responses as Record<string, Record<string, unknown>>)[endpoint] ?? {})
         .filter((status) => status.startsWith('2') && !checked.has(`${endpoint} ${status}`))
-        .map((status) => `${endpoint} ${status}`),
-    )
+        .map((status) => `${endpoint} ${status}`))
     expect(unseen.filter((status) => !UNREACHABLE[status]), 'documented success statuses no request reached').toEqual([])
     expect(Object.keys(UNREACHABLE).filter((status) => checked.has(status)), 'statuses listed as unreachable that a request reached').toEqual([])
     // every deviation is still needed

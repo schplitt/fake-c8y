@@ -91,13 +91,13 @@ function randomWorld(random: Random, size: number) {
 
 // a `bare` literal is an unquoted word that is not a number: compared as a string
 type Literal = { kind: 'string' | 'bare', value: string } | { kind: 'number', value: number } | { kind: 'boolean', value: boolean } | { kind: 'null' }
-type Node
-  = | { kind: 'compare', path: string, operator: string, literal: Literal, date?: boolean }
-    | { kind: 'literal-left', left: string, operator: string, literal: Literal }
-    | { kind: 'and' | 'or', left: Node, right: Node }
-    | { kind: 'not', operand: Node }
-    | { kind: 'has', fragments: string[] }
-    | { kind: 'group', ids: string[], hierarchy: boolean }
+type Node =
+  | { kind: 'compare', path: string, operator: string, literal: Literal, date?: boolean }
+  | { kind: 'literal-left', left: string, operator: string, literal: Literal }
+  | { kind: 'and' | 'or', left: Node, right: Node }
+  | { kind: 'not', operand: Node }
+  | { kind: 'has', fragments: string[] }
+  | { kind: 'group', ids: string[], hierarchy: boolean }
 
 // `constructor` and `toString` exist on every object's prototype but on no document
 const PATHS = ['name', 'type', 'num', 'flag', 'nested.v', 'nested.w', 'tags', 'tags.id', 'c8y_Position', 'missing', 'nested', 'owner', 'constructor', 'toString']

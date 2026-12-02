@@ -49,12 +49,12 @@ export interface ExternalId {
  * nobody (no world user, 401), a stored user, or the world's user after it
  * was deleted through the API.
  */
-export type CurrentUser
-  = | { kind: 'application', data: TenantData, application: Readonly<StoredDocument>, bootstrap: boolean }
-    | { kind: 'former' }
-    | { kind: 'none' }
-    | { kind: 'stored', data: TenantData, user: Readonly<StoredDocument> }
-    | { kind: 'deleted', user: C8yUser }
+export type CurrentUser =
+  | { kind: 'application', data: TenantData, application: Readonly<StoredDocument>, bootstrap: boolean }
+  | { kind: 'former' }
+  | { kind: 'none' }
+  | { kind: 'stored', data: TenantData, user: Readonly<StoredDocument> }
+  | { kind: 'deleted', user: C8yUser }
 
 /**
  * What the API handlers need from the world a tenant lives in.
