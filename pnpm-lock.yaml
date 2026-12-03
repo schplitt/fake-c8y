@@ -202,8 +202,8 @@ catalogs:
       specifier: ^12.3.0
       version: 12.3.0
     c8y-realtime:
-      specifier: ^0.4.0
-      version: 0.4.0
+      specifier: ^0.4.1
+      version: 0.4.1
     changelogithub:
       specifier: ^15.0.5
       version: 15.0.5
@@ -256,7 +256,7 @@ importers:
         version: 12.3.0
       c8y-realtime:
         specifier: 'catalog:'
-        version: 0.4.0
+        version: 0.4.1
       changelogithub:
         specifier: 'catalog:'
         version: 15.0.5
@@ -910,8 +910,8 @@ packages:
       magicast:
         optional: true
 
-  c8y-realtime@0.4.0:
-    resolution: {integrity: sha512-T/QoJ46aS276vX3NZO/AZUVnc/XdkBI73k+ZzNNwnd62gu1gW6vD4/9TS/wPtIa4WqGaL4nYjYoB4x284+bOcA==}
+  c8y-realtime@0.4.1:
+    resolution: {integrity: sha512-SJ9IwErfxJgpbljpv1blbXVY2LFKFIpUwYO8f7yCZHfdKdlisnpzzxXSMnorV/znpFpBcEd8rTElfFQpwDB9RA==}
     engines: {node: '>=22.0.0'}
 
   cac@7.1.1:
@@ -3026,7 +3026,7 @@ snapshots:
       pkg-types: 2.4.0
       rc9: 3.1.0
 
-  c8y-realtime@0.4.0: {}
+  c8y-realtime@0.4.1: {}
 
   cac@7.1.1: {}
 

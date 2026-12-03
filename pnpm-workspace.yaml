@@ -2,6 +2,7 @@ catalogMode: prefer
 
 minimumReleaseAgeExclude:
   - '@schplitt/eslint-config@1.6.0'
+  - c8y-realtime@0.4.1
 shellEmulator: true
 
 trustPolicy: no-downgrade
@@ -23,7 +24,7 @@ catalog:
   '@types/node': ^26.6.11
   '@types/ws': ^8.18.2
   bumpp: ^12.3.0
-  c8y-realtime: ^0.4.0
+  c8y-realtime: ^0.4.1
   changelogithub: ^15.0.5
   consola: ^3.4.2
   eslint: ^10.16.0
