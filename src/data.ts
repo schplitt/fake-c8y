@@ -229,7 +229,7 @@ export interface C8yUserInput<Role extends string = string> {
  * default to `*`.
  */
 export interface C8yRetentionRuleInput {
-  dataType?: 'ALARM' | 'AUDIT' | 'EVENT' | 'MEASUREMENT' | 'OPERATION' | '*'
+  dataType?: 'ALARM' | 'AUDIT' | 'BULK_OPERATION' | 'EVENT' | 'MEASUREMENT' | 'OPERATION' | '*'
   fragmentType?: string
   type?: string
   source?: string

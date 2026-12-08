@@ -88,7 +88,7 @@ export const retentionScenarios: ContractScenario[] = [
         const badType = await post({ dataType: 'event', type: `${unique}x`, maximumAge: 3 })
         expect(badType.status).toBe(422)
         expect(badType.body.error).toBe('undefined/validationError')
-        expect(badType.body.message).toBe('Invalid data, correct values:[ALARM, AUDIT, EVENT, MEASUREMENT, OPERATION, *] : No enum constant com.cumulocity.model.retention.RetentionDataType.event')
+        expect(badType.body.message).toBe('Invalid data, correct values:[ALARM, AUDIT, BULK_OPERATION, EVENT, MEASUREMENT, OPERATION, *]')
         const withId = await post({ dataType: 'EVENT', type: `${unique}x`, maximumAge: 3, id: '5' })
         expect(withId.status).toBe(422)
         expect(withId.body.message).toBe('id is not allowed here')
