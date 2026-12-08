@@ -41,6 +41,7 @@ export function contractSuite(title: string, { world, advanceClock, FakeWebSocke
   const BUILT_IN_ENDPOINTS = [
     'GET /user/currentUser',
     'GET /application/currentApplication/subscriptions',
+    'GET /tenant/security-options/{category}/{key}',
   ]
 
   function matches(endpoint: string, call: { method: string, path: string }): boolean {

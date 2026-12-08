@@ -6,6 +6,7 @@ import type { TenantData } from '../store'
 import { optionKey } from '../store'
 import { toHex } from '../utils'
 import { apiError, checkQuery, paged } from './http'
+import { ERROR_INFO, ERROR_MEDIA_TYPE } from './media'
 import { auditOptionDeleted } from './audit'
 import { applicationOfCredentials, applicationReferences, settingsCategoryOf } from './applications'
 import { statisticsApi } from './statistics'
@@ -172,8 +173,8 @@ function setOption(data: TenantData, category: string, key: string, value: unkno
 }
 
 /**
- * Tenant API: `/tenant/currentTenant`, `/tenant/options/**`, and
- * `/tenant/system/options/**`.
+ * Tenant API: `/tenant/currentTenant`, `/tenant/options/**`,
+ * `/tenant/system/options/**`, and `GET /tenant/security-options/{category}/{key}`.
  * @param call - The request
  * @param segments - Path segments
  * @param data - Tenant data of the request's tenant
@@ -215,6 +216,21 @@ export function tenantApi(call: C8yRequest, segments: string[], data: TenantData
         : apiError(404, 'options/Not Found', `Unable to find option by given key: ${category}/${key} : There is no system property for key system.${category}.${key}`)
     }
     return undefined
+  }
+
+  if (resource === 'security-options' && segments.length === 4 && method === 'GET') {
+    const [, , category, key] = segments as [string, string, string, string]
+    // verified: a tenant option of category `password` (not a system option),
+    // any other category answers 401 without a message
+    if (category !== 'password') {
+      return Response.json({ error: 'Permitted to search only through security options/Unauthorized', info: ERROR_INFO }, { status: 401, headers: { 'content-type': ERROR_MEDIA_TYPE } })
+    }
+    const id = optionKey(category, key)
+    if (!data.options.has(id)) {
+      return optionNotFound(category, key)
+    }
+    const value = data.options.get(id)!
+    return Response.json(renderOption(data, category, key, value === null ? null : readable(call, data, category, key, value)))
   }
 
   if (resource === 'statistics') {
