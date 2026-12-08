@@ -115,6 +115,7 @@ const MEDIA_TYPES: Record<string, string> = {
   'PUT /tenant/options/{category}/{key}/editable': 'option',
   'GET /tenant/system/options': 'optioncollection',
   'GET /tenant/system/options/{category}/{key}': 'option',
+  'GET /tenant/security-options/{category}/{key}': 'option',
   'GET /tenant/statistics': 'tenantusagestatisticscollection',
   'GET /tenant/statistics/summary': 'tenantusagestatisticssummary',
   'GET /tenant/statistics/allTenantsSummary': 'application/json',

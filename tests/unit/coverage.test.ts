@@ -49,8 +49,7 @@ describe('coverage', () => {
     const reported: Array<[string, string]> = []
     const world = createWorld({ unsupported: 'platform', onUnsupported: (request) => reported.push([request.path, request.kind]) })
     const pump = world.device({ name: 'Pump' })
-    const options = await get(world, '/tenant/security-options/password/limit.validity')
-    expect(options.status).toBe(501)
+    expect((await get(world, '/user/passwordReset/validate')).status).toBe(501)
     expect((await get(world, '/tenant/security-options')).status).toBe(501)
     // an existing path in the spec with a method only outside it
     expect((await get(world, '/devicecontrol/newDeviceRequests/acceptAll', 'POST')).status).toBe(501)
@@ -60,7 +59,7 @@ describe('coverage', () => {
     const coverage = world.coverage()
     expect(coverage.valid).toBe(false)
     const unhandled: Array<[string, string]> = [
-      ['/tenant/security-options/password/limit.validity', 'endpoint'],
+      ['/user/passwordReset/validate', 'endpoint'],
       ['/tenant/security-options', 'endpoint'],
       ['/devicecontrol/newDeviceRequests/acceptAll', 'endpoint'],
       [`/inventory/managedObjects/${pump}/kpis`, 'endpoint'],

@@ -1,6 +1,7 @@
 import { expect } from 'vitest'
 import type { Client } from '@c8y/client'
 import type { ContractScenario } from '../helpers'
+import { withRestrictedUser } from './roles'
 
 async function api(client: Client, method: string, path: string, body?: unknown) {
   const res = await client.core.fetch(path, { method, headers: { 'content-type': 'application/json', 'accept': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
@@ -214,6 +215,47 @@ export const optionsScenarios: ContractScenario[] = [
       expect(unknown.status).toBe(404)
       expect(unknown.body.error).toBe('options/Not Found')
       expect(unknown.body.message).toBe('Unable to find option by given key: system/nope : There is no system property for key system.system.nope')
+    },
+  },
+  {
+    name: 'tenant options: security options read the password category',
+    verifies: ['security-option-password'],
+    async run({ client, tenant, unique }) {
+      const read = async (path: string) => {
+        const res = await client.core.fetch(path, { headers: { accept: 'application/json' } })
+        return { status: res.status, type: res.headers.get('content-type'), body: await res.json() }
+      }
+      const error = 'application/vnd.com.nsn.cumulocity.error+json;charset=UTF-8;ver=0.9'
+      try {
+        // a tenant option of category `password`, read by every user
+        expect((await api(client, 'PUT', `/tenant/options/password/${unique}`, { value: 'x' })).status).toBe(200)
+        const option = await read(`/tenant/security-options/password/${unique}`)
+        expect(option).toEqual({ status: 200, type: 'application/vnd.com.nsn.cumulocity.option+json;charset=UTF-8;ver=0.9', body: (await api(client, 'GET', `/tenant/options/password/${unique}`)).body })
+        expect(Object.keys(option.body)).toEqual(['self', 'category', 'key', 'value'])
+        await withRestrictedUser(client, tenant, unique, async ({ as }) => {
+          expect(await as('GET', `/tenant/security-options/password/${unique}`)).toEqual({ status: 200, body: option.body })
+        })
+        // credentials are not shown
+        expect((await api(client, 'PUT', `/tenant/options/password/credentials.${unique}-secret`, { value: 'secret' })).status).toBe(200)
+        expect((await read(`/tenant/security-options/password/credentials.${unique}-secret`)).body.value).toBe('<<Encrypted>>')
+      } finally {
+        await removeAll(client, 'password', [unique, `credentials.${unique}-secret`])
+      }
+      expect(await read(`/tenant/security-options/password/${unique}`)).toEqual({
+        status: 404,
+        type: error,
+        body: { error: 'options/Not Found', message: `Unable to find option by given key: password/${unique}`, info: 'https://cumulocity.com/api/core/' },
+      })
+      // not the system options: this one is a system option only
+      expect((await read('/tenant/security-options/password/enforce.strength')).status).toBe(404)
+      // any other category, also one of the system options, answers 401 without a message
+      for (const path of ['/tenant/security-options/two-factor-authentication/enabled', '/tenant/security-options/nope/nope']) {
+        expect(await read(path)).toEqual({
+          status: 401,
+          type: error,
+          body: { error: 'Permitted to search only through security options/Unauthorized', info: 'https://cumulocity.com/api/core/' },
+        })
+      }
     },
   },
 ]

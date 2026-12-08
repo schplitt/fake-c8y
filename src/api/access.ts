@@ -551,6 +551,7 @@ const RULES: Array<[string, Check]> = [
   ['PUT /tenant/options/{category}/{key}/editable', roles('ROLE_OPTION_MANAGEMENT_ADMIN')],
   ['GET /tenant/system/options', open],
   ['GET /tenant/system/options/{category}/{key}', roles('ROLE_OPTION_MANAGEMENT_ADMIN')],
+  ['GET /tenant/security-options/{category}/{key}', open],
   ['GET /retention/retentions', roles('ROLE_RETENTION_RULE_READ')],
   ['GET /retention/retentions/{id}', roles('ROLE_RETENTION_RULE_READ')],
   ['POST /retention/retentions', roles('ROLE_RETENTION_RULE_ADMIN')],
