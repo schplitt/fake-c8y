@@ -137,6 +137,7 @@ Source: **probe** means checked on a real tenant (November 2026, `docs/platform-
 | `GET /tenant/system/options`, `GET /tenant/currentTenant`, `GET /tenant/loginOptions` | Nothing.                                                                                         | probe  |
 | `GET /tenant/system/options/{category}/{key}`                                         | `ROLE_OPTION_MANAGEMENT_ADMIN`.                                                                  | spec   |
 | `GET /tenant/security-options/{category}/{key}`                                       | Nothing.                                                                                         | probe  |
+| `GET /features`, `GET /features/{key}`                                                | Nothing.                                                                                         | probe  |
 | `/retention/retentions/**`                                                            | `ROLE_RETENTION_RULE_READ` to read, `_ADMIN` to write.                                           | probe  |
 | `/notification2/**` (not `unsubscribe`)                                               | `ROLE_NOTIFICATION_2_ADMIN`.                                                                     | probe  |
 | `GET /tenant/statistics`, `.../device/**`                                             | `ROLE_TENANT_STATISTICS_READ`.                                                                   | probe  |

@@ -150,6 +150,8 @@ const MEDIA_TYPES: Record<string, string> = {
   'GET /application/currentApplication/settings': 'option',
   'GET /application/currentApplication/subscriptions': 'applicationusercollection',
   'POST /tenant/tenants/{tenant}/applications': 'applicationreference',
+  'GET /features': 'application/json',
+  'GET /features/{key}': 'application/json',
 }
 
 interface Route {

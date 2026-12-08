@@ -10,6 +10,7 @@ import { auditScenarios } from './scenarios/audit'
 import { binariesScenarios } from './scenarios/binaries'
 import { deviceControlScenarios } from './scenarios/devicecontrol'
 import { eventsScenarios } from './scenarios/events'
+import { featuresScenarios } from './scenarios/features'
 import { httpScenarios } from './scenarios/http'
 import { identityScenarios } from './scenarios/identity'
 import { inventoryConformanceScenarios, inventoryScenarios } from './scenarios/inventory'
@@ -48,6 +49,7 @@ export const scenarios: ContractScenario[] = [
   ...notificationsScenarios,
   ...operationsScenarios,
   ...optionsScenarios,
+  ...featuresScenarios,
   ...platformScenarios,
   ...usersScenarios,
   ...rolesScenarios,

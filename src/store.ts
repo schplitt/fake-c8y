@@ -14,6 +14,7 @@ import type { C8yRequest, C8yUser } from './types'
 import type { StoredUsageDay, UsageLog } from './api/statistics'
 import type { StoredTrustedCertificate } from './api/tenant-admin'
 import type { C8ySystemOptionInput } from './api/tenant'
+import type { C8yFeatureToggleInput } from './api/features'
 import { Collection } from './collection'
 import { generatedView } from './generators'
 import { addDefaultUserManagement } from './user-defaults'
@@ -76,6 +77,12 @@ export interface WorldContext {
    * Per world, not tenant data.
    */
   systemOptions: ReadonlyArray<C8ySystemOptionInput>
+  /**
+   * The feature toggles `GET /features` answers with: the `features` world
+   * option, checked, with the default phase filled in, ordered by key. Per
+   * world, not tenant data.
+   */
+  features: ReadonlyArray<Required<C8yFeatureToggleInput>>
   /**
    * Next id, from one sequence shared by all collections of all tenants. The
    * kind picks the format (see the `ids` world option): managed objects and

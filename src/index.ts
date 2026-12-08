@@ -31,6 +31,8 @@ import { checkServiceSeed, defineService, serviceStateKey, serviceStore, toJson 
 import type { C8yMicroserviceManifest } from './api/applications'
 import { applicationOfCredentials, applicationSettings, BOOTSTRAP_USER, deleteApplication, microserviceFromManifest, renderApplication, renderApplicationUser, settingsCategoryOf, subscribe, subscribedMicroservice, unsubscribe, updateApplication } from './api/applications'
 import type { C8ySystemOptionInput } from './api/tenant'
+import type { C8yFeatureToggleInput } from './api/features'
+import { FEATURE_PHASES } from './api/features'
 import { SYSTEM_OPTIONS } from './api/tenant'
 
 // Real platform endpoints the public OpenAPI spec lacks, so that a request to
@@ -263,6 +265,13 @@ export interface WorldOptions extends C8yWorldState {
    * @default the platform's defaults
    */
   systemOptions?: ReadonlyArray<C8ySystemOptionInput>
+  /**
+   * Feature toggles `GET /features` answers with, ordered by key like the
+   * platform (`strategy` is always `'DEFAULT'`, `name` and `description`
+   * empty). Forks and `reset()` keep the list.
+   * @default none
+   */
+  features?: ReadonlyArray<C8yFeatureToggleInput>
   /**
    * Bootstrap user of the microservice: may address `/application/currentApplication`.
    * @default 'servicebootstrap_test', with a `manifest` `servicebootstrap_<name>`
@@ -860,6 +869,31 @@ function mergeSystemOptions(input: ReadonlyArray<C8ySystemOptionInput> | undefin
   return merged
 }
 
+/**
+ * The feature toggles of a world: the `features` world option, checked, with
+ * the default phase filled in, ordered by key (code units, like the platform).
+ * @param input - The `features` world option
+ */
+function checkFeatures(input: ReadonlyArray<C8yFeatureToggleInput> | undefined): ReadonlyArray<Required<C8yFeatureToggleInput>> {
+  const seen = new Set<string>()
+  return (input ?? []).map(({ key, active, phase = 'GENERALLY_AVAILABLE' }) => {
+    if (typeof key !== 'string' || key === '') {
+      throw new TypeError('fake-c8y: createWorld({ features }): every feature needs a non-empty key')
+    }
+    if (typeof active !== 'boolean') {
+      throw new TypeError(`fake-c8y: createWorld({ features }): active of '${key}' must be a boolean`)
+    }
+    if (!FEATURE_PHASES.includes(phase)) {
+      throw new TypeError(`fake-c8y: createWorld({ features }): unknown phase '${String(phase)}' of '${key}'`)
+    }
+    if (seen.has(key)) {
+      throw new TypeError(`fake-c8y: createWorld({ features }): '${key}' is given twice`)
+    }
+    seen.add(key)
+    return { key, active, phase }
+  }).sort((a, b) => (a.key < b.key ? -1 : 1))
+}
+
 function defaultSubscription(tenant: string): C8ySubscription {
   return { tenant, user: `service_${tenant}`, password: DEFAULTS.subscriptionPassword }
 }
@@ -1136,6 +1170,7 @@ function buildWorld(options: WorldOptions, base: ForkBase | undefined): World {
     baseUrl,
     domain: options.domain ?? new URL(baseUrl).host,
     systemOptions: mergeSystemOptions(options.systemOptions),
+    features: checkFeatures(options.features),
     newId: (kind = 'document') => (options.ids === 'sequential' ? String(nextId++) : scatteredId(nextId++, kind)),
     reserveIds: (count) => {
       const first = nextId
@@ -2910,6 +2945,7 @@ export type { C8yGeneratedSeriesInput, C8yMeasurementGeneratorInput, C8yTimeRang
 export type { C8yNewDeviceRequestStatus } from './api/registration'
 export type { C8yApplicationInput, C8yMicroserviceManifest } from './api/applications'
 export type { C8ySystemOptionInput } from './api/tenant'
+export type { C8yFeatureToggleInput } from './api/features'
 export { DEFAULT_APPLICATIONS } from './application-defaults'
 export { defineService } from './services'
 export type { C8yJson, C8yService, C8yServiceContext, C8yServiceDefinition, C8yServiceHandler, C8yServiceOptions, C8yServiceSeed, C8yServiceStateInput, C8yServiceStore } from './services'
