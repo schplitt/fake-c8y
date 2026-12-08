@@ -378,3 +378,40 @@ describe('GET /application/applications/{contextPath}/manifest', () => {
     expect((await send(base, 'GET', '/application/applications/forked/manifest')).status).toBe(404)
   })
 })
+
+describe('the by-lists with noPaging and dropOverwrittenApps', () => {
+  const byUser = '/application/applicationsByUser/test-user'
+
+  it('pages as usual with noPaging alone', async () => {
+    const world = createWorld()
+    const answer = await send(world, 'GET', `${byUser}?noPaging=true`)
+    expect(answer.body.applications).toHaveLength(5)
+    expect(answer.body.statistics).toEqual({ pageSize: 5, currentPage: 1 })
+    expect(answer.body.next).toBe(`${world.baseUrl}/application/applications?currentPage=2&pageSize=5&noPaging=true`)
+  })
+
+  it('answers everything on one page with both, without defaults whose context path an own application has', async () => {
+    const world = createWorld()
+    world.seed({ applications: [{ name: 'my-cockpit', key: 'my-cockpit-key', type: 'HOSTED', contextPath: 'cockpit', resourcesUrl: '/', subscribed: false }] })
+    const all = (await send(world, 'GET', `${byUser}?pageSize=2000`)).body.applications
+    const answer = await send(world, 'GET', `${byUser}?noPaging=TRUE&dropOverwrittenApps=true&pageSize=2&currentPage=3&withTotalElements=true`)
+    expect(answer.body.applications.map((application: { id: string }) => application.id)).toEqual(all.filter((application: { id: string, contextPath?: string, owner: { tenant: { id: string } } }) => application.contextPath !== 'cockpit' || application.owner.tenant.id === world.tenant).map((application: { id: string }) => application.id))
+    expect(names(answer)).toContain('my-cockpit')
+    expect(answer.body.statistics).toEqual({ totalPages: 1, pageSize: 1000000, currentPage: 1 })
+    expect(answer.body.next).toBeUndefined()
+    expect(answer.body.self).toBe(`${world.baseUrl}/application/applications?pageSize=1000000&noPaging=TRUE&dropOverwrittenApps=true&currentPage=1&withTotalElements=true`)
+  })
+
+  it('answers 400 for dropOverwrittenApps without noPaging, and only on the by-user list', async () => {
+    const world = createWorld()
+    expect(await send(world, 'GET', `${byUser}?dropOverwrittenApps=true&noPaging=false`)).toEqual({ status: 400, body: { error: 'application/invalid query params', message: 'Paging not allowed when \'dropOverwrittenApps\' = true! Use \'noPaging\' = true.', info: 'https://cumulocity.com/api/core/' } })
+    expect((await send(world, 'GET', '/application/applicationsByUser/nobody?dropOverwrittenApps=true')).status).toBe(500)
+    const byTenant = await send(world, 'GET', `/application/applicationsByTenant/${world.tenant}?dropOverwrittenApps=true`)
+    expect([byTenant.status, byTenant.body.applications.length]).toEqual([200, 5])
+  })
+
+  it('lets an own application take the name, key, and context path of a subscribed default one', async () => {
+    const world = createWorld()
+    expect((await send(world, 'POST', '/application/applications', { name: 'cockpit', key: 'cockpit-application-key', type: 'HOSTED', contextPath: 'cockpit', resourcesUrl: '/' })).status).toBe(201)
+  })
+})
