@@ -57,7 +57,7 @@ export const binariesScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory binaries: metadata, owner, and the download content type',
     async run({ client, unique }) {
       const { data: user } = await client.user.current()
@@ -101,7 +101,7 @@ export const binariesScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory binaries: metadata through the inventory API, binaries as children',
     async run({ client, unique }) {
       const { data: parent } = await client.inventory.create({ name: `parent-${unique}` })
@@ -131,7 +131,7 @@ export const binariesScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11). Filters are tested one at a time: the platform
+    // Verified against a real tenant. Filters are tested one at a time: the platform
     // answers an empty list for several filters combined (for example type and owner).
     name: 'inventory binaries: list filters (ids, type, owner, child ids)',
     async run({ client, unique }) {
@@ -169,7 +169,7 @@ export const binariesScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11): binary lists always carry totalPages, never totalElements.
+    // Verified against a real tenant: binary lists always carry totalPages, never totalElements.
     name: 'inventory binaries: paging statistics and links',
     async run({ client, unique }) {
       const type = `pg-${unique}`
@@ -219,7 +219,7 @@ export const binariesScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11): binary ids answer 404, and the binaries API deletes any object.
+    // Verified against a real tenant: binary ids answer 404, and the binaries API deletes any object.
     name: 'inventory binaries: unknown and non-binary ids, deleting through the binaries API',
     verifies: ['binaries-unknown-404'],
     async run({ client, unique }) {

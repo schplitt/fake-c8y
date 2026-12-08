@@ -68,7 +68,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (eu-latest, 2026-11) through the REST API.
+    // Verified against a real tenant through the REST API.
     name: 'inventory: query language details',
     verifies: ['query-ne-rejected', 'query-type-ignored'],
     async run({ client, unique }) {
@@ -193,7 +193,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: owner is the calling user, settable on create and update',
     async run({ client, unique }) {
       const { data: user } = await client.user.current()
@@ -215,7 +215,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11): nested fragments are replaced, not merged.
+    // Verified against a real tenant: nested fragments are replaced, not merged.
     name: 'inventory: update replaces a fragment as a whole and keeps the others',
     async run({ client, unique }) {
       const { data: created } = await client.inventory.create({ name: `put-${unique}`, c8y_A: { x: 1, y: 2 }, list: [1, 2], keep: 1 } as any)
@@ -238,7 +238,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: unknown ids answer 404',
     async run({ client, unique }) {
       const { data: parent } = await client.inventory.create({ name: `known-${unique}` })
@@ -267,7 +267,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11): removing a non-child fails with 422.
+    // Verified against a real tenant: removing a non-child fails with 422.
     name: 'inventory: remove children by id (devices, assets, additions)',
     async run({ client, unique }) {
       const { data: parent } = await client.inventory.create({ name: `parent-${unique}` })
@@ -310,7 +310,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: deleting a parent keeps its children and drops their parent references',
     async run({ client, unique }) {
       const { data: parent } = await client.inventory.create({ name: `parent-${unique}` })
@@ -327,7 +327,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: child lists (paging, totals, query, withChildren)',
     verifies: ['paging-total-pages-zero', 'paging-next-past-end', 'with-children-false-empty-references'],
     async run({ client, unique }) {
@@ -390,7 +390,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: single object detail (withChildren, skipChildrenNames, withParents)',
     verifies: ['with-children-false-empty-references', 'parents-only-with-parameter'],
     async run({ client, unique }) {
@@ -431,7 +431,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: list filters (child ids, fragmentType, ids, q, withChildren, skipChildrenNames, withParents)',
     async run({ client, unique }) {
       const { data: parent } = await client.inventory.create({ name: `parent-${unique}`, type: `lf-${unique}` })
@@ -483,7 +483,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: paging statistics, next and prev links, invalid page sizes',
     verifies: ['paging-next-past-end', 'paging-page-size-422'],
     async run({ client, unique }) {
@@ -533,7 +533,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11): numbers and strings are distinct types.
+    // Verified against a real tenant: numbers and strings are distinct types.
     name: 'inventory: query language comparisons (numbers, decimals, strings, booleans, null, quotes)',
     verifies: ['query-typed-values', 'query-upper-case-operators'],
     async run({ client, unique }) {
@@ -610,7 +610,7 @@ export const inventoryScenarios: ContractScenario[] = [
     },
   },
   {
-    // Verified against a real tenant (2026-11).
+    // Verified against a real tenant.
     name: 'inventory: $orderby (nested, numbers before strings, missing values, no filter)',
     verifies: ['orderby-type-order'],
     async run({ client, unique }) {

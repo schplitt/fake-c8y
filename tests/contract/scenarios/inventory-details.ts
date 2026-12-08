@@ -1,5 +1,5 @@
 // Inventory hierarchy details, series of a device, and the count endpoints.
-// Verified against a real tenant (eu-latest, 2026-11) through the REST API.
+// Verified against a real tenant through the REST API.
 import { expect } from 'vitest'
 import type { Client } from '@c8y/client'
 import type { ContractScenario } from '../helpers'

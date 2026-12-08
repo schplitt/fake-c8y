@@ -1,6 +1,6 @@
 /**
- * The standard applications of an eu-latest tenant (owner `management`), as
- * `GET /application/applications` answered on a real tenant in November 2026.
+ * The standard applications of a tenant (owner `management`), as
+ * `GET /application/applications` answered on a real tenant.
  * Large UI-only manifest fields (exports, remotes, import maps, content
  * security policies, ...) are left out. Generated from the probe output; edit
  * by hand only to add or drop an application.

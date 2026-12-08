@@ -1,10 +1,10 @@
 # Applications
 
-The fake emulates `/application/applications/**`, the `applicationsByName`, `ByOwner`, `ByTenant`, and `ByUser` lists, `/application/currentApplication/**`, and the own tenant's subscriptions (`POST` and `DELETE /tenant/tenants/{tenantId}/applications`), like on an eu-latest tenant. The verified details are in [platform-behavior.md, "Applications"](platform-behavior.md#applications).
+The fake emulates `/application/applications/**`, the `applicationsByName`, `ByOwner`, `ByTenant`, and `ByUser` lists, `/application/currentApplication/**`, and the own tenant's subscriptions (`POST` and `DELETE /tenant/tenants/{tenantId}/applications`), like the platform. The verified details are in [platform-behavior.md, "Applications"](platform-behavior.md#applications).
 
 ## Default applications
 
-Every tenant starts with the standard applications of the platform, owned by `management` and subscribed (`DEFAULT_APPLICATIONS`, taken from an eu-latest tenant): administration, cockpit, devicemanagement, Streaming Analytics, feature-microservice-hosting, and the microservices smartrule, apama-ctrl-mt, device-simulator, cloud-remote-access, lwm2m-agent, actility, sms-gateway, opcua-mgmt-service, report-agent, and advanced-software-mgmt. Their roles are in the role catalogue.
+Every tenant starts with the standard applications of the platform, owned by `management` and subscribed (`DEFAULT_APPLICATIONS`, taken from a real tenant): administration, cockpit, devicemanagement, Streaming Analytics, feature-microservice-hosting, and the microservices smartrule, apama-ctrl-mt, device-simulator, cloud-remote-access, lwm2m-agent, actility, sms-gateway, opcua-mgmt-service, report-agent, and advanced-software-mgmt. Their roles are in the role catalogue.
 
 A request to one of these microservices (`/service/smartrule/**`) is not emulated (501, kind `'outside-spec'`, the trial is invalid) unless you register it with [`world.service()`](services.md). A microservice the tenant does not have answers 404 `microservice/Not Found`.
 
