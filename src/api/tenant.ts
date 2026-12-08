@@ -12,11 +12,20 @@ import { statisticsApi } from './statistics'
 import { loginOptionsApi, tenantsApi } from './tenant-admin'
 
 /**
- * Read-only system options `GET /tenant/system/options` answers with: a
- * subset of what an eu-latest tenant returns.
+ * A system option of the `systemOptions` world option: laid over the
+ * platform's defaults by category and key.
  */
-export const SYSTEM_OPTIONS: ReadonlyArray<{ category: string, key: string, value: string }> = [
-  // verified on eu-latest, in this order (a subset)
+export interface C8ySystemOptionInput {
+  category: string
+  key: string
+  value: string
+}
+
+/**
+ * The read-only system options a world starts with: the platform's defaults
+ * (a subset), in its order.
+ */
+export const SYSTEM_OPTIONS: ReadonlyArray<C8ySystemOptionInput> = [
   { category: 'password', key: 'enforce.strength', value: 'true' },
   { category: 'system', key: 'version', value: '2026.407.0' },
   { category: 'reportMailer', key: 'available', value: 'false' },
@@ -196,11 +205,11 @@ export function tenantApi(call: C8yRequest, segments: string[], data: TenantData
     if (segments.length === 3) {
       checkQuery('GET /tenant/system/options', call, [])
       // verified: no paging, no links
-      return Response.json({ options: SYSTEM_OPTIONS.map((option) => ({ ...option })) })
+      return Response.json({ options: data.world.systemOptions.map((option) => ({ ...option })) })
     }
     if (segments.length === 5) {
       checkQuery('GET /tenant/system/options/{category}/{key}', call, [])
-      const option = SYSTEM_OPTIONS.find((item) => item.category === category && item.key === key)
+      const option = data.world.systemOptions.find((item) => item.category === category && item.key === key)
       return option
         ? Response.json({ ...option })
         : apiError(404, 'options/Not Found', `Unable to find option by given key: ${category}/${key} : There is no system property for key system.${category}.${key}`)
