@@ -65,6 +65,11 @@ export interface WorldContext {
    */
   baseUrl: string
   /**
+   * What `GET /tenant/currentTenant` reports as `domainName` (the `domain`
+   * world option, default the host of `baseUrl`).
+   */
+  domain: string
+  /**
    * Next id, from one sequence shared by all collections of all tenants. The
    * kind picks the format (see the `ids` world option): managed objects and
    * measurements look different from the other documents on the platform.

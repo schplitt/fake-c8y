@@ -181,7 +181,7 @@ export function tenantApi(call: C8yRequest, segments: string[], data: TenantData
       // verified: only with withParent=true; the fake's tenants have no parent
       // tenant, so it names the management tenant
       ...(call.query.withParent === 'true' ? { parent: 'management' } : {}),
-      domainName: new URL(data.world.baseUrl).host,
+      domainName: data.world.domain,
       allowCreateTenants: false,
       // the fake does not emulate the application API
       applications: { self: `${origin.replace(/^https:/, 'http:')}/tenant/tenants/${data.tenant}/applications`, references: applicationReferences(data) },

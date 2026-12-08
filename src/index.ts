@@ -246,6 +246,14 @@ export interface WorldOptions extends C8yWorldState {
    */
   baseUrl?: string
   /**
+   * Domain that `GET /tenant/currentTenant` reports as `domainName`, for every
+   * tenant of the world. It sets only that field: it does not change routing
+   * or where anything listens, and `baseUrl` stays the origin requests are
+   * matched by.
+   * @default the host of `baseUrl` (with port)
+   */
+  domain?: string
+  /**
    * Bootstrap user of the microservice: may address `/application/currentApplication`.
    * @default 'servicebootstrap_test', with a `manifest` `servicebootstrap_<name>`
    */
@@ -1085,6 +1093,7 @@ function buildWorld(options: WorldOptions, base: ForkBase | undefined): World {
 
   const context: WorldContext = {
     baseUrl,
+    domain: options.domain ?? new URL(baseUrl).host,
     newId: (kind = 'document') => (options.ids === 'sequential' ? String(nextId++) : scatteredId(nextId++, kind)),
     reserveIds: (count) => {
       const first = nextId
