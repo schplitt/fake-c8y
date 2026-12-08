@@ -189,6 +189,20 @@ export function subscribedMicroservice(data: TenantData, contextPath: string): R
 }
 
 /**
+ * The web application behind a context path, for
+ * `GET /application/applications/{contextPath}/manifest` (verified): only a
+ * `HOSTED` application the tenant sees, by its exact context path; no lookup
+ * by id, name, or key. The tenant's own application wins over a subscribed
+ * one with the same context path.
+ * @param data - Tenant data
+ * @param contextPath - Context path
+ */
+export function hostedApplication(data: TenantData, contextPath: string): Readonly<StoredDocument> | undefined {
+  const matches = visibleApplications(data).filter((application) => application.type === 'HOSTED' && application.contextPath === contextPath)
+  return matches.find((application) => application.owner === data.tenant) ?? matches[0]
+}
+
+/**
  * An application as the API returns it.
  * @param data - Tenant data (base URL)
  * @param application - Stored application
@@ -661,6 +675,18 @@ export function applicationApi(call: C8yRequest, segments: string[], data: Tenan
       return apiError(400, 'applications/Bad Request', 'Can not get bootstrap user. Application is not a microservice')
     }
     return Response.json(bootstrapUser(data, application))
+  }
+  if (resource === 'applications' && sub === 'manifest' && segments.length === 4 && method === 'GET') {
+    // verified: query parameters are ignored
+    const application = hostedApplication(data, id!)
+    if (!application) {
+      return apiError(404, 'applications/Not Found', `No application for URI: ${id} and tenant ${data.tenant}`)
+    }
+    // verified: the application's manifest with its id (a number) and
+    // `imports`; the self link names the manifest's own context path
+    const { id: _id, ...manifest } = (application.manifest ?? {}) as Record<string, unknown>
+    const origin = new URL(data.world.baseUrl).origin
+    return Response.json({ self: `${origin}/application/applications/${String(manifest.contextPath ?? null)}/manifest`, application: { id: Number(application.id), imports: [], ...clone(manifest) }, imports: [] })
   }
   if (segments.length === 3 && method === 'GET') {
     const lists: Record<string, [string, C8yEndpoint] | undefined> = { applicationsByName: ['name', 'GET /application/applicationsByName/{name}'], applicationsByOwner: ['owner', 'GET /application/applicationsByOwner/{tenantId}'], applicationsByTenant: ['tenant', 'GET /application/applicationsByTenant/{tenantId}'], applicationsByUser: ['user', 'GET /application/applicationsByUser/{username}'] }

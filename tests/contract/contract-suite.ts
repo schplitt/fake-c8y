@@ -44,6 +44,7 @@ export function contractSuite(title: string, { world, advanceClock, FakeWebSocke
     'GET /tenant/security-options/{category}/{key}',
     'GET /features',
     'GET /features/{key}',
+    'GET /application/applications/{id}/manifest',
   ]
 
   function matches(endpoint: string, call: { method: string, path: string }): boolean {

@@ -29,6 +29,18 @@ To emulate a microservice that answers requests, use [`world.service()`](service
 
 A MICROSERVICE created with `POST /application/applications` has no binary. Like on the platform, it keeps its top-level `requiredRoles` and `roles` but not the request's manifest. A `PUT` ignores a manifest too, and a top-level `settingsCategory` does not change where the settings come from. Subscribing creates its service user and roles, and `/service/<contextPath>/**` answers 404 because it does not run.
 
+## Manifest
+
+`GET /application/applications/{contextPath}/manifest` (what `client.application.getManifestOfContextPath()` calls) answers the manifest of a HOSTED application the tenant owns or is subscribed to, found by its exact context path only, not by id or name; the tenant's own application wins over a subscribed one with the same context path. The answer is plain JSON:
+
+```ts
+// seeded: { name: 'my-app', type: 'HOSTED', contextPath: 'my-app', manifest: { version: '1.0.0' } }
+const { data } = await client.application.getManifestOfContextPath('my-app')
+// data: { id: 120001, imports: [], version: '1.0.0' } (the full answer: { self, application: data, imports: [] })
+```
+
+A MICROSERVICE, an EXTERNAL application, or an unknown context path answers 404 `applications/Not Found`. A user needs `ROLE_APPLICATION_MANAGEMENT_READ`.
+
 ## Not emulated
 
 - Versions, binaries, `clone`, `authType`, and restricted roles answer 501. They need uploads, and agents rarely use them.

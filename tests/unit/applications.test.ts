@@ -326,3 +326,55 @@ describe('registrations across forks, resets, and restores', () => {
     expect((await send(world, 'GET', '/user/currentUser', undefined, `${world.tenant}/service_gone`)).status).toBe(401)
   })
 })
+
+describe('GET /application/applications/{contextPath}/manifest', () => {
+  it('answers the manifest of a web application by its context path only', async () => {
+    const world = createWorld()
+    world.seed({ applications: [{ name: 'my-app', key: 'my-app-key', type: 'HOSTED', contextPath: 'my-app', resourcesUrl: '/', subscribed: false, manifest: { id: 5, contextPath: 'other', version: '1.0.0' } }] })
+    const app = world.db.applications.find({ name: 'my-app' })[0]!
+    const response = await world.fetch(new Request(`${world.baseUrl}/application/applications/my-app/manifest?pageSize=1`))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/json')
+    expect(await response.json()).toEqual({ self: `${world.baseUrl}/application/applications/other/manifest`, application: { id: Number(app.id), imports: [], contextPath: 'other', version: '1.0.0' }, imports: [] })
+    // no manifest: an empty one, the self link names `null`
+    world.seed({ applications: [{ name: 'bare', type: 'HOSTED', contextPath: 'bare', resourcesUrl: '/', subscribed: false }] })
+    const bare = world.db.applications.find({ name: 'bare' })[0]!
+    expect(await send(world, 'GET', '/application/applications/bare/manifest')).toEqual({ status: 200, body: { self: `${world.baseUrl}/application/applications/null/manifest`, application: { id: Number(bare.id), imports: [] }, imports: [] } })
+    // not by id or name, not a microservice, not an unknown context path
+    world.seed({ applications: [{ name: 'my-service', type: 'MICROSERVICE', contextPath: 'my-service' }] })
+    for (const path of [app.id, 'other', 'my-service', 'MY-APP', 'nope']) {
+      expect(await send(world, 'GET', `/application/applications/${path}/manifest`)).toEqual({ status: 404, body: { error: 'applications/Not Found', message: `No application for URI: ${path} and tenant ${world.tenant}`, info: 'https://cumulocity.com/api/core/' } })
+    }
+    expect(world.unhandled).toEqual([])
+  })
+
+  it('prefers the tenant\'s own application over a subscribed one with the same context path', async () => {
+    const world = createWorld()
+    const cockpit = (await send(world, 'GET', '/application/applications/cockpit/manifest')).body
+    expect(cockpit.application).toMatchObject({ id: 7, imports: [], globalTitle: 'Cumulocity' })
+    world.seed({ applications: [{ name: 'my-cockpit', key: 'my-cockpit-key', type: 'HOSTED', contextPath: 'cockpit', resourcesUrl: '/', subscribed: false, manifest: { version: 'mine' } }] })
+    const own = world.db.applications.find({ name: 'my-cockpit' })[0]!
+    expect((await send(world, 'GET', '/application/applications/cockpit/manifest')).body.application).toEqual({ id: Number(own.id), imports: [], version: 'mine' })
+  })
+
+  it('needs the application read role; an unknown context path answers 404 first', async () => {
+    const world = createWorld()
+    world.seed({ users: [{ userName: 'plain' }, { userName: 'reader', roles: ['ROLE_APPLICATION_MANAGEMENT_READ'] }] })
+    expect(await send(world, 'GET', '/application/applications/cockpit/manifest', undefined, `${world.tenant}/plain`)).toMatchObject({ status: 403, body: { error: 'security/Forbidden', message: 'Access is denied' } })
+    expect((await send(world, 'GET', '/application/applications/nope/manifest', undefined, `${world.tenant}/plain`)).status).toBe(404)
+    expect((await send(world, 'GET', '/application/applications/cockpit/manifest', undefined, `${world.tenant}/reader`)).status).toBe(200)
+  })
+
+  it('answers plain JSON only', async () => {
+    const world = createWorld()
+    expect((await world.fetch(new Request(`${world.baseUrl}/application/applications/cockpit/manifest`, { headers: { accept: 'application/vnd.com.nsn.cumulocity.application+json' } }))).status).toBe(406)
+  })
+
+  it('reads a fork\'s own applications', async () => {
+    const base = createWorld()
+    const fork = base.fork()
+    fork.seed({ applications: [{ name: 'forked', type: 'HOSTED', contextPath: 'forked', resourcesUrl: '/', subscribed: false }] })
+    expect((await send(fork, 'GET', '/application/applications/forked/manifest')).status).toBe(200)
+    expect((await send(base, 'GET', '/application/applications/forked/manifest')).status).toBe(404)
+  })
+})

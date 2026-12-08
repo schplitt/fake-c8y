@@ -144,6 +144,7 @@ Source: **probe** means checked on a real tenant (November 2026, `docs/platform-
 | `GET /tenant/statistics/summary`                                                      | `ROLE_TENANT_STATISTICS_READ`, `ROLE_INVENTORY_READ`, or `ROLE_MANAGED_OBJECT_READ`.             | spec   |
 | `/tenant/tenants/**`, statistics files, trusted certificates, login options           | The tenant management roles of the spec.                                                         | spec   |
 | `GET /application/**`                                                                 | `ROLE_APPLICATION_MANAGEMENT_READ`.                                                              | probe  |
+| `GET /application/applications/{contextPath}/manifest`                                | `ROLE_APPLICATION_MANAGEMENT_READ`; an unknown context path answers 404 first.                   | probe  |
 | Application writes, binaries, versions, `bootstrapUser`, subscriptions                | `ROLE_APPLICATION_MANAGEMENT_ADMIN` (subscriptions also the tenant management admin roles).      | probe  |
 | `GET /application/applicationsByUser/{user}`                                          | `OWN_READ` for oneself, else `ROLE_USER_MANAGEMENT_READ` and `ROLE_APPLICATION_MANAGEMENT_READ`. | spec   |
 

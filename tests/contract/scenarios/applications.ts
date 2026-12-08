@@ -3,6 +3,7 @@ import { expect } from 'vitest'
 import type { Client } from '@c8y/client'
 import type { ContractScenario } from '../helpers'
 import { eventually } from '../helpers'
+import { withRestrictedUser } from './roles'
 
 interface Answer {
   status: number
@@ -392,6 +393,86 @@ export const applicationScenarios: ContractScenario[] = [
         await reach()
         expect((await api(client, 'DELETE', `/application/applications/${ms.id}`)).status).toBe(204)
         await reach()
+      })
+    },
+  },
+  {
+    name: 'applications: the manifest of a web application by its context path',
+    verifies: ['application-manifest'],
+    async run({ client, tenant, unique }) {
+      const u = `fk${short(unique)}`
+      const read = async (path: string, accept?: string) => {
+        const res = await client.core.fetch(path, { headers: accept ? { accept } : {} })
+        const text = await res.text()
+        return { status: res.status, type: res.headers.get('content-type'), body: text ? JSON.parse(text) : undefined }
+      }
+      const manifest = (path: string, accept?: string) => read(`/application/applications/${encodeURIComponent(path)}/manifest`, accept)
+      const missing = (path: string) => ({ status: 404, type: vendor('error'), body: expect.objectContaining({ error: 'applications/Not Found', message: `No application for URI: ${path} and tenant ${tenant}` }) })
+      await withApplications(client, async (create) => {
+        const hosted = (await create({ name: `${u}-n`, key: `${u}-k`, type: 'HOSTED', contextPath: `${u}-c`, resourcesUrl: '/' })).body
+        const found = await manifest(`${u}-c`)
+        // the manifest of the application with its id (a number) and imports
+        expect(found).toEqual({ status: 200, type: 'application/json', body: { self: expect.stringMatching(/\/application\/applications\/null\/manifest$/), application: { id: Number(hosted.id), imports: [] }, imports: [] } })
+        // only the context path, exact: not the id, the name, or the key
+        for (const path of [hosted.id, `${u}-n`, `${u}-k`, `${u.toUpperCase()}-C`, '999999999', `${u}-nope`]) {
+          expect(await manifest(path)).toEqual(missing(path))
+        }
+        // the public client reads the application
+        expect((await client.application.getManifestOfContextPath(`${u}-c`)).data).toEqual(found.body.application)
+
+        // the stored manifest: its id is replaced, the self link names its context path
+        const withManifest = (await create({ name: `${u}-w`, key: `${u}-w-key`, type: 'HOSTED', contextPath: `${u}-w`, resourcesUrl: '/', manifest: { id: 5, contextPath: `${u}-o`, z: null, n: 5, nested: { q: 1 } } })).body
+        expect(await manifest(`${u}-w`)).toEqual({ status: 200, type: 'application/json', body: { self: expect.stringMatching(new RegExp(`/application/applications/${u}-o/manifest$`)), application: { id: Number(withManifest.id), imports: [], contextPath: `${u}-o`, z: null, n: 5, nested: { q: 1 } }, imports: [] } })
+        expect(await manifest(`${u}-o`)).toEqual(missing(`${u}-o`))
+
+        // a context path that is another application's id or name: the context path counts
+        const byId = (await create({ name: `${u}-d`, key: `${u}-d-key`, type: 'HOSTED', contextPath: hosted.id, resourcesUrl: '/' })).body
+        expect((await manifest(hosted.id)).body.application.id).toBe(Number(byId.id))
+        const byName = (await create({ name: `${u}-b`, key: `${u}-b-key`, type: 'HOSTED', contextPath: `${u}-n`, resourcesUrl: '/' })).body
+        expect((await manifest(`${u}-n`)).body.application.id).toBe(Number(byName.id))
+
+        // web applications only: not a microservice, also subscribed, not an external one
+        const ms = (await create({ name: `${u}-m`, key: `${u}-m-key`, type: 'MICROSERVICE', contextPath: `${u}-mc` })).body
+        await create({ name: `${u}-e`, key: `${u}-e-key`, type: 'EXTERNAL', externalUrl: 'https://example.com', contextPath: `${u}-e` })
+        expect(await manifest(`${u}-mc`)).toEqual(missing(`${u}-mc`))
+        expect(await manifest(`${u}-e`)).toEqual(missing(`${u}-e`))
+        expect((await api(client, 'POST', `/tenant/tenants/${tenant}/applications`, { application: { id: ms.id } })).status).toBe(201)
+        expect(await manifest(`${u}-mc`)).toEqual(missing(`${u}-mc`))
+
+        // a default application of the platform: its manifest
+        const visible = (await api(client, 'GET', '/application/applications?pageSize=2000')).body.applications
+        const devicemanagement = visible.find((application: any) => application.contextPath === 'devicemanagement')
+        const { id: _id, ...defaultManifest } = devicemanagement.manifest
+        expect(await manifest('devicemanagement')).toEqual({ status: 200, type: 'application/json', body: { self: expect.stringMatching(/\/application\/applications\/null\/manifest$/), application: { id: Number(devicemanagement.id), imports: [], ...defaultManifest }, imports: [] } })
+        expect(await manifest(devicemanagement.id)).toEqual(missing(devicemanagement.id))
+        // the tenant's own application wins over a subscribed one with the same context path
+        const cockpits = visible.filter((application: any) => application.type === 'HOSTED' && application.contextPath === 'cockpit')
+        const cockpit = cockpits.find((application: any) => application.owner.tenant.id === tenant) ?? cockpits[0]
+        expect((await manifest('cockpit')).body.application.id).toBe(Number(cockpit.id))
+
+        // plain JSON only; query parameters are ignored
+        expect(await manifest(`${u}-c`, 'application/json')).toEqual(found)
+        expect(await manifest(`${u}-c`, '*/*')).toEqual(found)
+        expect((await manifest(`${u}-c`, vendor('application'))).status).toBe(406)
+        expect((await manifest(`${u}-c`, 'text/plain')).status).toBe(406)
+        expect(await read(`/application/applications/${u}-c/manifest?pageSize=1&withTotalPages=true&nope=1`)).toEqual(found)
+        expect((await api(client, 'POST', `/application/applications/${u}-c/manifest`, {})).status).toBe(405)
+
+        // a microservice's bootstrap user may not read it; an unknown context path is a 404 first
+        const bootstrap = (await api(client, 'GET', `/application/applications/${ms.id}/bootstrapUser`)).body
+        const asBootstrap = { login: `${tenant}/${bootstrap.name}`, password: bootstrap.password }
+        const denied = { status: 403, body: expect.objectContaining({ error: 'security/Forbidden', message: 'Access is denied' }) }
+        expect(await api(client, 'GET', `/application/applications/${u}-c/manifest`, undefined, asBootstrap)).toMatchObject(denied)
+        expect((await api(client, 'GET', `/application/applications/${u}-mc/manifest`, undefined, asBootstrap)).status).toBe(404)
+
+        // a user needs the application read role
+        await withRestrictedUser(client, tenant, unique, async ({ as, grant }) => {
+          expect(await as('GET', `/application/applications/${u}-c/manifest`)).toMatchObject(denied)
+          expect(await as('GET', '/application/applications/cockpit/manifest')).toMatchObject(denied)
+          expect((await as('GET', `/application/applications/${u}-nope/manifest`)).status).toBe(404)
+          await grant('ROLE_APPLICATION_MANAGEMENT_READ')
+          expect(await as('GET', `/application/applications/${u}-c/manifest`)).toEqual({ status: 200, body: found.body })
+        })
       })
     },
   },
