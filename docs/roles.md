@@ -92,7 +92,7 @@ A restricted list is filtered in full before paging, so it costs more than an un
 
 ## The rules
 
-Source: **probe** means checked on a real tenant (November 2026, `docs/platform-behavior.md` and the `roles:` contract scenarios), **spec** means taken from the "Required roles" of the [OpenAPI spec](https://cumulocity.com/api/core/) without a probe. "Object rights" means: the global role, ownership of the object, or an inventory permission of that scope and level on it or a parent.
+Source: **probe** means checked on a real tenant (`docs/platform-behavior.md` and the `roles:` contract scenarios), **spec** means taken from the "Required roles" of the [OpenAPI spec](https://cumulocity.com/api/core/) without a probe. "Object rights" means: the global role, ownership of the object, or an inventory permission of that scope and level on it or a parent.
 
 ### Inventory and identity
 

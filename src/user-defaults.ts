@@ -3,10 +3,10 @@
  * the platform's core global roles, its default user groups, and its default
  * inventory roles.
  *
- * Read on a tenant of the eu-latest environment in November 2026. The
- * catalogue keeps the core platform roles; the roles of the default
- * microservices join it with their subscriptions (`src/application-defaults.ts`). The default groups keep their ids, names, and descriptions;
- * their roles are limited to the catalogue.
+ * The catalogue keeps the core platform roles; the roles of the default
+ * microservices join it with their subscriptions
+ * (`src/application-defaults.ts`). The default groups keep their ids, names,
+ * and descriptions; their roles are limited to the catalogue.
  */
 import type { TenantData } from './store'
 

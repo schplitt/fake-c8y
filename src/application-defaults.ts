@@ -2,8 +2,8 @@
  * The applications every fake tenant starts with: the platform's standard
  * applications (owner `management`) a tenant is subscribed to.
  *
- * Read on a tenant of the eu-latest environment in November 2026 (ids,
- * names, keys, context paths, roles, and the manifest fields an agent reads).
+ * Each application keeps its ids, names, keys, context paths, roles, and the
+ * manifest fields an agent reads.
  * Applications a tenant made itself, and optional ones of single customers,
  * are left out; `seed({ applications })` adds or replaces them.
  */

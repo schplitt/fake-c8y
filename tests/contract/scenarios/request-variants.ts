@@ -4,8 +4,8 @@ import type { ContractScenario } from '../helpers'
 
 // Request variants the spec documents for writes: the processing mode,
 // X-HTTP-METHOD, the bulk create and update of managed objects, and
-// `withDeviceUser` when the device user owns more. Verified on a tenant
-// (November 2026), except external ids in a bulk create (no `verifies`).
+// `withDeviceUser` when the device user owns more. Verified on a tenant,
+// except external ids in a bulk create (no `verifies`).
 
 const MO = '/inventory/managedObjects'
 const COLLECTION = 'application/vnd.com.nsn.cumulocity.managedobjectcollection+json'

@@ -1,5 +1,5 @@
 // Inventory, identity, and binaries details found by running the same requests
-// against the fake and a real tenant (eu-latest).
+// against the fake and a real tenant.
 import { expect } from 'vitest'
 import type { Client } from '@c8y/client'
 import type { ContractScenario } from '../helpers'
