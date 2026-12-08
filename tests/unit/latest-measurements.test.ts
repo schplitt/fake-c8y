@@ -1,6 +1,7 @@
 // Latest measurements (`c8y_LatestMeasurements`) fed from the tenant options
-// of category `measurement.series.latestvalue`: filters, seeds, TRANSIENT
-// rollback, forks, and snapshots. The platform behavior itself is checked by
+// of category `measurement.series.latestvalue`, and the previous ones
+// (`c8y_PreviousMeasurements`): filters, seeds, TRANSIENT rollback, forks,
+// and snapshots. The platform behavior itself is checked by
 // the contract scenario in tests/contract/scenarios/inventory-details.ts.
 import { describe, expect, it } from 'vitest'
 import { createWorld } from '../../src'
@@ -31,6 +32,7 @@ function measure(world: World, source: string, minute: number, fragments: Record
 }
 
 const latest = async (world: World, id: string) => (await call(world, 'GET', `/inventory/managedObjects/${id}?withLatestValues=true`)).body.c8y_LatestMeasurements
+const previous = async (world: World, id: string) => (await call(world, 'GET', `/inventory/managedObjects/${id}?withLatestValues=true`)).body.c8y_PreviousMeasurements
 
 describe('latest measurements', () => {
   it('feeds only the series the options select', async () => {
@@ -162,5 +164,98 @@ describe('latest measurements', () => {
     const restored = createWorld()
     restored.restore(fork.snapshot())
     expect((await latest(restored, device)).c8y_T.T).toEqual({ time: at(1), value: 2, unit: null })
+  })
+})
+
+describe('previous measurements', () => {
+  it('keeps the entry latest had before, for the selected series only', async () => {
+    const world = createWorld()
+    const device = world.device({ name: 'Pump' })
+    await enable(world, 'c8y_T.T')
+    await measure(world, device, 5, { c8y_T: { T: { value: 1, unit: 'C' }, A: { value: 1 } } })
+    expect(await previous(world, device)).toEqual({ c8y_T: {} })
+    await measure(world, device, 1, { c8y_T: { T: { value: 2 }, A: { value: 2 } } })
+    expect(await previous(world, device)).toEqual({ c8y_T: { T: { time: at(5), value: 1, unit: 'C' } } })
+    await measure(world, device, 2, { c8y_T: { T: { value: 3 } } })
+    expect(await previous(world, device)).toEqual({ c8y_T: { T: { time: at(1), value: 2, unit: 'C' } } })
+    expect((await call(world, 'GET', `/inventory/managedObjects/${device}`)).body).not.toHaveProperty('c8y_PreviousMeasurements')
+  })
+
+  it('takes the entry from before a collection, not one of the collection', async () => {
+    const world = createWorld()
+    const device = world.device({ name: 'Pump' })
+    await enable(world, 'c8y_T.T')
+    await measure(world, device, 0, { c8y_T: { T: { value: 0 } } })
+    const items = [[30, 1], [10, 2]].map(([minute, value]) => ({ source: { id: device }, type: 't', time: at(minute!), c8y_T: { T: { value } } }))
+    expect((await call(world, 'POST', '/measurement/measurements', { measurements: items }, { 'content-type': 'application/vnd.com.nsn.cumulocity.measurementcollection+json' })).status).toBe(201)
+    expect(await previous(world, device)).toEqual({ c8y_T: { T: { time: at(0), value: 0, unit: null } } })
+    expect((await latest(world, device)).c8y_T.T.value).toBe(1)
+  })
+
+  it('is not found by has()', async () => {
+    const world = createWorld()
+    const device = world.device({ name: 'Pump' })
+    await enable(world, 'c8y_T.T')
+    await measure(world, device, 0, { c8y_T: { T: { value: 0 } } })
+    await measure(world, device, 1, { c8y_T: { T: { value: 1 } } })
+    for (const fragment of ['c8y_PreviousMeasurements', 'c8y_PreviousMeasurements.c8y_T', 'c8y_LatestMeasurements']) {
+      const found = await call(world, 'GET', `/inventory/managedObjects?${new URLSearchParams({ query: `$filter=(has(${fragment}))` })}`)
+      expect(found.body.managedObjects.length, fragment).toBe(fragment === 'c8y_LatestMeasurements' ? 1 : 0)
+    }
+  })
+
+  it('is not found by fragmentType, but by a filter on its values', async () => {
+    const world = createWorld()
+    const device = world.device({ name: 'Pump' })
+    await enable(world, 'c8y_T.T')
+    await measure(world, device, 0, { c8y_T: { T: { value: 0 } } })
+    await measure(world, device, 1, { c8y_T: { T: { value: 1 } } })
+    const ids = async (query: string) => (await call(world, 'GET', `/inventory/managedObjects?${query}`)).body.managedObjects.map((mo: { id: string }) => mo.id)
+    expect(await ids('fragmentType=c8y_PreviousMeasurements')).toEqual([])
+    expect(await ids('fragmentType=c8y_LatestMeasurements')).toEqual([device])
+    expect(await ids(new URLSearchParams({ query: '$filter=(c8y_PreviousMeasurements.c8y_T.T.value eq 0)' }).toString())).toEqual([device])
+  })
+
+  it('ignores the option measurement.series.previousvalue.enabled', async () => {
+    const world = createWorld()
+    const device = world.device({ name: 'Pump' })
+    await enable(world, 'c8y_T.T')
+    await measure(world, device, 0, { c8y_T: { T: { value: 1 } } })
+    await call(world, 'POST', '/tenant/options', { category: 'configuration', key: 'measurement.series.previousvalue.enabled', value: 'false' })
+    await measure(world, device, 1, { c8y_T: { T: { value: 2 } } })
+    expect((await previous(world, device)).c8y_T.T.value).toBe(1)
+  })
+
+  it('drops a fragment the client sends', async () => {
+    const world = createWorld()
+    const created = await call(world, 'POST', '/inventory/managedObjects', { name: 'Pump', c8y_PreviousMeasurements: { c8y_T: { T: { value: 1 } } } })
+    expect(world.db.managedObjects.get(created.body.id)).not.toHaveProperty('c8y_PreviousMeasurements')
+    expect((await call(world, 'PUT', `/inventory/managedObjects/${created.body.id}`, { c8y_PreviousMeasurements: { mine: {} } })).status).toBe(200)
+    expect(world.db.managedObjects.get(created.body.id)).not.toHaveProperty('c8y_PreviousMeasurements')
+  })
+
+  it('rolls back with a TRANSIENT measurement', async () => {
+    const world = createWorld()
+    const device = world.device({ name: 'Pump' })
+    await enable(world, 'c8y_T.T')
+    await measure(world, device, 0, { c8y_T: { T: { value: 1 } } })
+    const before = world.snapshot()
+    await measure(world, device, 1, { c8y_T: { T: { value: 2 } } }, { 'X-Cumulocity-Processing-Mode': 'TRANSIENT' })
+    expect({ ...world.snapshot(), nextId: before.nextId }).toEqual(before)
+    expect(await previous(world, device)).toEqual({ c8y_T: {} })
+  })
+
+  it('feeds on a fork without touching the base, and survives snapshot and restore', async () => {
+    const base = createWorld()
+    const device = base.device({ name: 'Pump' })
+    await enable(base, 'c8y_T.T')
+    await measure(base, device, 0, { c8y_T: { T: { value: 1 } } })
+    const fork = base.fork()
+    await measure(fork, device, 1, { c8y_T: { T: { value: 2 } } })
+    expect(await previous(fork, device)).toEqual({ c8y_T: { T: { time: at(0), value: 1, unit: null } } })
+    expect(await previous(base, device)).toEqual({ c8y_T: {} })
+    const restored = createWorld()
+    restored.restore(fork.snapshot())
+    expect(await previous(restored, device)).toEqual({ c8y_T: { T: { time: at(0), value: 1, unit: null } } })
   })
 })

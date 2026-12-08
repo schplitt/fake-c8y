@@ -8,7 +8,7 @@ import { addExternalId } from './identity'
 import { apiError, checkQuery, flag, paged, raw, sourceId } from './http'
 import { clone, invalidTimeMessage, normalizeIsoTime, parseIsoTime } from '../utils'
 import { generatedView } from '../generators'
-import { applyOrderBy, parseQuery, QuerySyntaxError } from './query'
+import { applyOrderBy, LATEST_MEASUREMENTS, parseQuery, PREVIOUS_MEASUREMENTS, QuerySyntaxError } from './query'
 import { deleteUser } from './users'
 import { matchesText, parseTextSearch } from './text-search'
 import { recordTraffic } from './data'
@@ -179,9 +179,6 @@ function basicManagedObject(data: TenantData, parent: StoredDocument, withType: 
   return rendered
 }
 
-// fed from measurements (latest values), shown only on request
-export const LATEST_MEASUREMENTS = 'c8y_LatestMeasurements'
-
 export interface RenderOptions {
   /**
    * Include child references (default true)
@@ -204,7 +201,7 @@ export interface RenderOptions {
    */
   withChildrenCount?: boolean
   /**
-   * Show `c8y_LatestMeasurements` (hidden otherwise, verified)
+   * Show `c8y_LatestMeasurements` and `c8y_PreviousMeasurements` (hidden otherwise, verified)
    */
   withLatestValues?: boolean
   /**
@@ -275,7 +272,7 @@ export function renderManagedObject(data: TenantData, document: StoredDocument, 
     rendered[PARENT_KIND[kind]] = { references: parents[kind]!.map((parent) => ({ managedObject: parent })) }
   }
   for (const [key, value] of Object.entries(stored)) {
-    if (!Object.hasOwn(rendered, key) && (key !== LATEST_MEASUREMENTS || options.withLatestValues)) {
+    if (!Object.hasOwn(rendered, key) && ((key !== LATEST_MEASUREMENTS && key !== PREVIOUS_MEASUREMENTS) || options.withLatestValues)) {
       // a fragment named `__proto__` stays a fragment
       Object.defineProperty(rendered, key, { value, enumerable: true, writable: true, configurable: true })
     }
@@ -315,10 +312,10 @@ function omit(body: Record<string, unknown>, fields: string[]): Record<string, u
 
 /**
  * Fragments the platform derives from `c8y_RequiredAvailability`, device
- * traffic, and measurements (latest values); values a client sends are
+ * traffic, and measurements (latest and previous values); values a client sends are
  * dropped (verified).
  */
-const DERIVED_FIELDS = ['c8y_Availability', 'c8y_Connection', LATEST_MEASUREMENTS]
+const DERIVED_FIELDS = ['c8y_Availability', 'c8y_Connection', LATEST_MEASUREMENTS, PREVIOUS_MEASUREMENTS]
 
 const REPRESENTATION = 'com.cumulocity.rest.representation.inventory.ManagedObjectRepresentation'
 // standard properties the platform reads as strings
@@ -893,7 +890,8 @@ function listManagedObjects(call: C8yRequest, data: TenantData, documents: Store
       items = items.filter((document) => document.type === query.type)
     }
     if (query.fragmentType) {
-      items = items.filter((document) => Object.hasOwn(document, query.fragmentType!) && document[query.fragmentType!] !== undefined)
+      // verified: `c8y_PreviousMeasurements` matches nothing, like `has()`
+      items = query.fragmentType === PREVIOUS_MEASUREMENTS ? [] : items.filter((document) => Object.hasOwn(document, query.fragmentType!) && document[query.fragmentType!] !== undefined)
     }
     if (query.ids) {
       const ids = query.ids.split(',')
@@ -974,7 +972,7 @@ function lazyValues<V>(collection: Collection<V>): { length: number, slice: (sta
   }
 }
 
-// `withLatestValues` shows `c8y_LatestMeasurements` (list and detail)
+// `withLatestValues` shows `c8y_LatestMeasurements` and `c8y_PreviousMeasurements` (list and detail)
 const LIST_PARAMS = ['childAdditionId', 'childAssetId', 'childDeviceId', 'currentPage', 'fragmentType', 'ids', 'onlyRoots', 'owner', 'pageSize', 'q', 'query', 'skipChildrenNames', 'text', 'type', 'withChildren', 'withChildrenCount', 'withGroups', 'withLatestValues', 'withParents', 'withTotalElements', 'withTotalPages']
 const DETAIL_PARAMS = ['skipChildrenNames', 'withChildren', 'withChildrenCount', 'withLatestValues', 'withParents']
 
