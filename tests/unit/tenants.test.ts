@@ -46,3 +46,24 @@ it('accepts credentials of the subscribed tenants and of tenants with data', asy
     expect(response.status).toBe(200)
   }
 })
+
+it('reports the domain option as domainName for every tenant, keeps it in forks and after reset, and leaves baseUrl unchanged', async () => {
+  const domainOf = async (world: ReturnType<typeof createWorld>, tenant: string) => {
+    const response = await world.fetch(new Request(`${world.baseUrl}/tenant/currentTenant`, { headers: { accept: 'application/json', authorization: `Basic ${btoa(`${tenant}/u:pw`)}` } }))
+    expect(response.status).toBe(200)
+    return (await response.json()).domainName
+  }
+  expect(await domainOf(createWorld({ baseUrl: 'http://localhost:8080/' }), 't12345')).toBe('localhost:8080')
+
+  const subscriptions = [{ tenant: 't12345', user: 'service_t12345', password: 'p' }, { tenant: 't2', user: 'service_t2', password: 'p' }]
+  const world = createWorld({ domain: 'mock.localhost', subscriptions })
+  expect(world.baseUrl).toBe('https://t12345.cumulocity.test')
+  expect(await domainOf(world, 't12345')).toBe('mock.localhost')
+  expect(await domainOf(world, 't2')).toBe('mock.localhost')
+  world.reset()
+  expect(await domainOf(world, 't2')).toBe('mock.localhost')
+  const fork = world.fork()
+  expect(await domainOf(fork, 't2')).toBe('mock.localhost')
+  fork.reset()
+  expect(await domainOf(fork, 't12345')).toBe('mock.localhost')
+})
