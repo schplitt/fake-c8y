@@ -114,8 +114,10 @@ function javaHash(key: string): number {
  * The query string of a `self`, `next`, or `prev` link. Verified: the
  * parameters (the request's parameters in order, then `pageSize`,
  * `currentPage`, and the `withTotal*` flags) come in hash table order: a
- * table sized for the request's parameter names plus two, by bucket of
- * `javaHash()`, keys in one bucket in insertion order.
+ * table whose initial capacity is the smallest power of two that is at least
+ * `floor(names / 0.75) + 1` (`names`: the number of the request's parameter
+ * names), doubling as keys are added, by bucket of `javaHash()`, keys in one
+ * bucket in insertion order.
  * A repeated parameter keeps all its values; values are encoded except
  * letters, digits, and `-._~` (a space is `%20`).
  * @param params - The request's parameters
@@ -127,8 +129,9 @@ export function linkQuery(params: URLSearchParams, pageSize: number, page: numbe
   const rest = names.filter((name) => name !== 'pageSize' && name !== 'currentPage' && !TOTALS.includes(name))
   // verified on the user list: `username` goes in after the other filters
   const keys = [...rest.filter((name) => name !== 'username'), ...rest.filter((name) => name === 'username'), 'pageSize', 'currentPage', ...TOTALS.filter((name) => names.includes(name))]
+  // initial capacity: the smallest power of two >= floor(names / 0.75) + 1
   let capacity = 1
-  while (capacity < names.length + 2) {
+  while (capacity < Math.floor(names.length / 0.75) + 1) {
     capacity *= 2
   }
   // the table doubles once it holds more than three quarters of its capacity

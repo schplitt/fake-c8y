@@ -160,6 +160,99 @@ export const applicationScenarios: ContractScenario[] = [
     },
   },
   {
+    name: 'applications: noPaging and dropOverwrittenApps on the by-lists',
+    verifies: ['applications-no-paging'],
+    async run({ client, tenant, unique }) {
+      const u = `fk${short(unique)}`
+      await withApplications(client, async (create) => {
+        for (let i = 0; i < 7; i++) {
+          await create({ name: `${u}-n${i}`, key: `${u}-n${i}-key`, type: 'HOSTED', contextPath: `${u}-n${i}`, resourcesUrl: '/' })
+        }
+        const me = encodeURIComponent((await api(client, 'GET', '/user/currentUser')).body.userName)
+        const byUser = `/application/applicationsByUser/${me}`
+        const get = async (path: string) => api(client, 'GET', path)
+        const link = (url: string | undefined) => url && url.replace(/^https?:\/\/[^/]+/, '')
+
+        // noPaging alone changes nothing, on every by-list and with any value
+        for (const path of [`/application/applicationsByTenant/${tenant}`, `/application/applicationsByOwner/${tenant}`, byUser]) {
+          for (const value of ['true', 'TRUE', 'false', 'garbage']) {
+            const answer = await get(`${path}?noPaging=${value}`)
+            expect([path, value, answer.status, answer.body.applications.length, answer.body.statistics]).toEqual([path, value, 200, 5, { pageSize: 5, currentPage: 1 }])
+            expect(link(answer.body.self)).toBe(`/application/applications?currentPage=1&pageSize=5&noPaging=${value}`)
+            expect(link(answer.body.next)).toBe(`/application/applications?currentPage=2&pageSize=5&noPaging=${value}`)
+          }
+        }
+        const byName = await get(`/application/applicationsByName/${u}-n0?noPaging=true&dropOverwrittenApps=true`)
+        expect([byName.body.applications.length, byName.body.statistics]).toEqual([1, { pageSize: 5, currentPage: 1 }])
+        // the links keep the other query parameters
+        const paging = await get(`/application/applicationsByTenant/${tenant}?noPaging=true&pageSize=2&currentPage=2&withTotalPages=true&withTotalElements=true`)
+        expect(paging.body.applications).toHaveLength(2)
+        expect(paging.body.statistics).toMatchObject({ pageSize: 2, currentPage: 2 })
+        expect(link(paging.body.self)).toBe('/application/applications?pageSize=2&noPaging=true&currentPage=2&withTotalElements=true&withTotalPages=true')
+        expect(link(paging.body.prev)).toBe('/application/applications?pageSize=2&noPaging=true&currentPage=1&withTotalElements=true&withTotalPages=true')
+        expect(link(paging.body.next)).toBe('/application/applications?pageSize=2&noPaging=true&currentPage=3&withTotalElements=true&withTotalPages=true')
+        expect(link((await get(`/application/applicationsByTenant/${tenant}?x=1&pageSize=3`)).body.self)).toBe('/application/applications?x=1&currentPage=1&pageSize=3')
+        expect(link((await get(`/application/applicationsByTenant/${tenant}?a=1&b=1&c=1&d=1&pageSize=2&currentPage=2`)).body.self)).toBe('/application/applications?a=1&b=1&c=1&d=1&pageSize=2&currentPage=2')
+        // dropOverwrittenApps only counts on the by-user list
+        const byTenant = await get(`/application/applicationsByTenant/${tenant}?noPaging=true&dropOverwrittenApps=true`)
+        expect([byTenant.body.applications.length, link(byTenant.body.self)]).toEqual([5, '/application/applications?pageSize=5&noPaging=true&dropOverwrittenApps=true&currentPage=1'])
+
+        // both true (in any case): everything on one page of 1000000, without
+        // the applications of other owners whose context path an own one has
+        const all = (await get(`${byUser}?pageSize=2000`)).body.applications
+        const ownPaths = new Set(all.filter((application: any) => application.owner.tenant.id === tenant).map((application: any) => application.contextPath))
+        const expected = all.filter((application: any) => application.owner.tenant.id === tenant || !ownPaths.has(application.contextPath)).map((application: any) => application.id)
+        const single = { totalPages: 1, pageSize: 1000000, currentPage: 1 }
+        for (const query of ['noPaging=true&dropOverwrittenApps=true', 'noPaging=TRUE&dropOverwrittenApps=TRUE', 'dropOverwrittenApps=true&noPaging=true']) {
+          const answer = await get(`${byUser}?${query}`)
+          expect([query, answer.status, ids(answer), answer.body.statistics, answer.body.next, answer.body.prev]).toEqual([query, 200, expected, single, undefined, undefined])
+        }
+        expect(link((await get(`${byUser}?noPaging=TRUE&dropOverwrittenApps=true`)).body.self)).toBe('/application/applications?pageSize=1000000&noPaging=TRUE&dropOverwrittenApps=true&currentPage=1')
+        // paging parameters are ignored, but kept in the link
+        const ignored = await get(`${byUser}?noPaging=true&dropOverwrittenApps=true&pageSize=2&currentPage=2&withTotalPages=true&withTotalElements=true`)
+        expect([ids(ignored), ignored.body.statistics, ignored.body.next]).toEqual([expected, single, undefined])
+        expect(link(ignored.body.self)).toBe('/application/applications?noPaging=true&dropOverwrittenApps=true&withTotalElements=true&pageSize=1000000&currentPage=1&withTotalPages=true')
+        // also when they are not numbers
+        for (const query of ['pageSize=abc', 'currentPage=abc']) {
+          const answer = await get(`${byUser}?noPaging=true&dropOverwrittenApps=true&${query}`)
+          expect([query, answer.status, ids(answer), answer.body.statistics, link(answer.body.self)]).toEqual([query, 200, expected, single, '/application/applications?pageSize=1000000&noPaging=true&dropOverwrittenApps=true&currentPage=1'])
+        }
+        // dropOverwrittenApps=true without noPaging=true answers 400
+        for (const query of ['dropOverwrittenApps=true', 'noPaging=false&dropOverwrittenApps=true', 'noPaging=garbage&dropOverwrittenApps=TRUE', 'pageSize=2000&dropOverwrittenApps=true']) {
+          const answer = await get(`${byUser}?${query}`)
+          expect([query, answer.status, answer.body.error, answer.body.message]).toEqual([query, 400, 'application/invalid query params', 'Paging not allowed when \'dropOverwrittenApps\' = true! Use \'noPaging\' = true.'])
+        }
+        // another value of dropOverwrittenApps pages as usual
+        const other = await get(`${byUser}?noPaging=true&dropOverwrittenApps=garbage`)
+        expect([other.body.applications.length, link(other.body.self)]).toEqual([5, '/application/applications?pageSize=5&noPaging=true&dropOverwrittenApps=garbage&currentPage=1'])
+        // an unknown user answers 500 before the 400
+        expect((await get(`/application/applicationsByUser/${u}-nouser?dropOverwrittenApps=true`)).status).toBe(500)
+        expect((await get(`/application/applicationsByUser/${u}-nouser?noPaging=true&dropOverwrittenApps=true`)).status).toBe(500)
+      })
+
+      // only the context path overwrites: an own application may take the
+      // name, key, or context path of a subscribed default application
+      const subscribed = ids(await api(client, 'GET', `/application/applications?pageSize=2000&subscriber=${tenant}`))
+      const me = encodeURIComponent((await api(client, 'GET', '/user/currentUser')).body.userName)
+      const all = (await api(client, 'GET', `/application/applicationsByUser/${me}?pageSize=2000`)).body.applications
+      const target = all.find((application: any) => subscribed.includes(application.id) && application.owner.tenant.id === 'management' && application.type === 'HOSTED' && !['cockpit', 'administration', 'devicemanagement'].includes(application.contextPath))
+      expect(target).toBeDefined()
+      const variants: Array<[Record<string, unknown>, boolean]> = [
+        [{ name: `${u}-c`, key: `${u}-c-key`, contextPath: target.contextPath }, false],
+        [{ name: `${u}-k`, key: target.key, contextPath: `${u}-k` }, true],
+        [{ name: target.name, key: `${u}-n-key`, contextPath: `${u}-n` }, true],
+      ]
+      for (const [body, listed] of variants) {
+        await withApplications(client, async (create) => {
+          const own = await create({ type: 'HOSTED', resourcesUrl: '/', ...body })
+          expect([JSON.stringify(body), own.status]).toEqual([JSON.stringify(body), 201])
+          const list = ids(await api(client, 'GET', `/application/applicationsByUser/${me}?noPaging=true&dropOverwrittenApps=true`))
+          expect([JSON.stringify(body), list.includes(target.id), list.includes(own.body.id)]).toEqual([JSON.stringify(body), listed, true])
+        })
+      }
+    },
+  },
+  {
     name: 'applications: create, validate, update, delete',
     verifies: ['applications-create', 'applications-update', 'applications-not-found', 'application-optional-fields'],
     async run({ client, tenant, unique }) {

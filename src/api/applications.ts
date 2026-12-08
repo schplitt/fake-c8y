@@ -16,7 +16,7 @@ import type { C8yEndpoint } from '../capabilities.generated'
 import type { StoredDocument, TenantData } from '../store'
 import { nextSequence, optionKey } from '../store'
 import { clone, toHex } from '../utils'
-import { apiError, checkQuery, paged } from './http'
+import { apiError, checkQuery, flag, linkQuery, paged, raw } from './http'
 
 const TYPES: readonly string[] = ['EXTERNAL', 'HOSTED', 'MICROSERVICE']
 // verified: the spec's enum (MARKET, PRIVATE) plus SHARED, which @c8y/client's
@@ -699,11 +699,28 @@ export function applicationApi(call: C8yRequest, segments: string[], data: Tenan
       // verified: a platform bug
       return apiError(500, 'general/internalError', `Error creating bean with name 'applicationsByUserCollectionResource': Error retrieving user ${id}`)
     }
+    // verified: `dropOverwrittenApps=true` needs `noPaging=true` (both in
+    // any case), only on the by-user list; `noPaging` alone changes nothing
+    const drop = by[0] === 'user' && flag(call, 'dropOverwrittenApps')
+    if (drop && !flag(call, 'noPaging')) {
+      return apiError(400, 'application/invalid query params', 'Paging not allowed when \'dropOverwrittenApps\' = true! Use \'noPaging\' = true.')
+    }
     const list = filtered(data, { [by[0]]: id! }) as Array<Readonly<StoredDocument>>
-    // verified: the links point to the plain list, without the filter
-    const { currentPage, pageSize, withTotalElements, withTotalPages } = call.query
-    const paging = Object.fromEntries(Object.entries({ currentPage, pageSize, withTotalElements, withTotalPages }).filter(([, value]) => value !== undefined)) as Record<string, string>
-    return paged(data, { ...call, query: paging }, 'applications', list, '/application/applications', { render })
+    if (drop) {
+      // verified: everything on one page of 1000000 (paging parameters are
+      // ignored), without the applications of other owners whose context
+      // path one of the tenant's own applications has
+      const own = new Set(list.filter((application) => application.owner === data.tenant).map((application) => application.contextPath))
+      const kept = list.filter((application) => application.owner === data.tenant || application.contextPath === undefined || !own.has(application.contextPath))
+      return Response.json({
+        self: `${data.world.baseUrl}/application/applications?${linkQuery(raw(call).params, 1000000, 1)}`,
+        applications: kept.map(render),
+        statistics: { totalPages: 1, pageSize: 1000000, currentPage: 1 },
+      })
+    }
+    // verified: the links point to the plain list, without the filter, with
+    // the other query parameters
+    return paged(data, call, 'applications', list, '/application/applications', { render })
   }
   return undefined
 }
@@ -721,7 +738,9 @@ function createApplication(data: TenantData, body: Record<string, unknown>): Res
   if (body.availability !== undefined && body.availability !== null && !AVAILABILITIES.includes(String(body.availability))) {
     return apiError(422, 'undefined/validationError', 'availability must match "PRIVATE|MARKET|SHARED"')
   }
-  const visible = visibleApplications(data)
+  // verified: a subscribed default application of `management` does not
+  // block its name, key, or context path (unverified for other owners)
+  const visible = visibleApplications(data).filter((application) => application.owner === data.tenant || application.owner !== 'management')
   for (const field of ['name', 'key'] as const) {
     if (visible.some((application) => application[field] === body[field])) {
       return apiError(409, 'applications/Duplicate', `Application for tenant ${data.tenant} with properties ( ${field}:${String(body[field])} ) already exists or is subscribed`)
