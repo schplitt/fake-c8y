@@ -8,6 +8,7 @@ import type { C8yRequest } from '../types'
 import type { StoredDocument, TenantData } from '../store'
 import { generatedView } from '../generators'
 import { apiError, sourceId } from './http'
+import { hostedApplication } from './applications'
 import { parentIndex } from './inventory'
 import { effectiveRoles } from './users'
 
@@ -603,6 +604,8 @@ const RULES: Array<[string, Check]> = [
   ['GET /application/applications/{id}/versions', roles('ROLE_APPLICATION_MANAGEMENT_READ')],
   ['GET /application/applications/{id}/binaries', roles('ROLE_APPLICATION_MANAGEMENT_ADMIN')],
   ['GET /application/applications/{id}/bootstrapUser', roles('ROLE_APPLICATION_MANAGEMENT_ADMIN')],
+  // verified: an unknown context path answers 404 before the role check
+  ['GET /application/applications/{id}/manifest', ({ access, data, params }) => !hostedApplication(data, params.id!) || hasRole(access, ['ROLE_APPLICATION_MANAGEMENT_READ']) || accessDenied('Access is denied')],
   ['POST /application/applications', roles('ROLE_APPLICATION_MANAGEMENT_ADMIN')],
   ['POST /application/applications/{id}/clone', roles('ROLE_APPLICATION_MANAGEMENT_ADMIN')],
   ['POST /application/applications/{id}/binaries', roles('ROLE_APPLICATION_MANAGEMENT_ADMIN')],

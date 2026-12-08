@@ -141,6 +141,7 @@ const MEDIA_TYPES: Record<string, string> = {
   'GET /application/applications/{id}': 'application',
   'PUT /application/applications/{id}': 'application',
   'GET /application/applications/{id}/bootstrapUser': 'user',
+  'GET /application/applications/{id}/manifest': 'application/json',
   'GET /application/applicationsByName/{name}': 'applicationcollection',
   'GET /application/applicationsByOwner/{tenant}': 'applicationcollection',
   'GET /application/applicationsByTenant/{tenant}': 'applicationcollection',
