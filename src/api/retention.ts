@@ -6,7 +6,7 @@ import type { C8yRequest } from '../types'
 import type { StoredDocument, TenantData } from '../store'
 import { apiError, checkQuery, paged } from './http'
 
-const DATA_TYPES = ['ALARM', 'AUDIT', 'EVENT', 'MEASUREMENT', 'OPERATION', '*']
+const DATA_TYPES = ['ALARM', 'AUDIT', 'BULK_OPERATION', 'EVENT', 'MEASUREMENT', 'OPERATION', '*']
 
 /**
  * Which filter properties a data type's API knows (verified: `type` is not
@@ -18,7 +18,6 @@ const PROPERTIES: Record<string, Array<['TYPE' | 'FRAGMENT_TYPE', 'type' | 'frag
   EVENT: [],
   MEASUREMENT: [],
   OPERATION: [['TYPE', 'type']],
-  // verified: accepted, although the error for an unknown data type does not list it
   BULK_OPERATION: [['TYPE', 'type']],
 }
 
@@ -67,9 +66,9 @@ function ruleFields(body: Record<string, unknown>, base: Record<string, unknown>
     return apiError(422, 'undefined/validationError', 'maximumAge is required')
   }
   const dataType = body.dataType
-  if (dataType !== undefined && dataType !== null && !DATA_TYPES.includes(String(dataType)) && dataType !== 'BULK_OPERATION') {
+  if (dataType !== undefined && dataType !== null && !DATA_TYPES.includes(String(dataType))) {
     // verified: after a missing maximum age, before one that is too high
-    return apiError(422, 'undefined/validationError', `Invalid data, correct values:[${DATA_TYPES.join(', ')}] : No enum constant com.cumulocity.model.retention.RetentionDataType.${String(dataType)}`)
+    return apiError(422, 'undefined/validationError', `Invalid data, correct values:[${DATA_TYPES.join(', ')}]`)
   }
   const ageError = tooOld(age)
   if (ageError) {
@@ -85,8 +84,8 @@ function ruleFields(body: Record<string, unknown>, base: Record<string, unknown>
   if (fields.maximumAge === undefined) {
     return apiError(422, 'undefined/validationError', 'maximumAge is required')
   }
-  if (!DATA_TYPES.includes(String(fields.dataType)) && fields.dataType !== 'BULK_OPERATION') {
-    return apiError(422, 'undefined/validationError', `Invalid data, correct values:[${DATA_TYPES.join(', ')}] : No enum constant com.cumulocity.model.retention.RetentionDataType.${String(fields.dataType)}`)
+  if (!DATA_TYPES.includes(String(fields.dataType))) {
+    return apiError(422, 'undefined/validationError', `Invalid data, correct values:[${DATA_TYPES.join(', ')}]`)
   }
   const dataTypes = fields.dataType === '*' ? Object.keys(PROPERTIES) : [String(fields.dataType)]
   for (const dataType of dataTypes) {
