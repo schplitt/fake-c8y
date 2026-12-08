@@ -8,7 +8,8 @@ import { CHILD_KINDS, descendants, optionKey, parentIds } from '../store'
 import { C8Y_ENDPOINTS, C8Y_ENUMS } from '../capabilities.generated'
 import { apiError, byTime, checkQuery, checkRequired, flag, inRange, paged, parsePlatformDate, raw, sourceId } from './http'
 import { ERROR_INFO } from './media'
-import { LATEST_MEASUREMENTS, moSelf } from './inventory'
+import { moSelf } from './inventory'
+import { LATEST_MEASUREMENTS, PREVIOUS_MEASUREMENTS } from './query'
 import { deviceExternalIds } from './identity'
 import type { RealtimeApi } from '../realtime'
 import { clone, formatIsoTime, invalidTimeMessage, normalizeIsoTime, parseIsoTime } from '../utils'
@@ -649,13 +650,16 @@ const LATEST_VALUES = 'measurement.series.latestvalue'
  * other wildcard, not a fragment alone). The entry is `{ time, value, unit, ...the other
  * fields of the series }` merged over the previous one: the last measurement
  * to arrive wins, also an older one, and a missing, `null`, or empty unit
- * keeps the previous unit (`null` without one). The device's `lastUpdated`
- * stays; deleting measurements changes nothing. Skipped when the source is
- * missing.
+ * keeps the previous unit (`null` without one). In the same write,
+ * `c8y_PreviousMeasurements` gets the entry each series had in
+ * `c8y_LatestMeasurements` before the request (same shape; a fragment with a
+ * selected series gets at least `{}`). The device's `lastUpdated` stays;
+ * deleting measurements changes nothing. Skipped when the source is missing.
  * @param data - Tenant data
  * @param measurement - The stored measurement
+ * @param before - `c8y_LatestMeasurements` per source before the request, filled on first use (for a collection)
  */
-function feedLatestValues(data: TenantData, measurement: StoredDocument): void {
+function feedLatestValues(data: TenantData, measurement: StoredDocument, before = new Map<string, unknown>()): void {
   const source = sourceId(measurement)
   const device = source === undefined ? undefined : data.managedObjects.get(source)
   if (!device) {
@@ -663,32 +667,51 @@ function feedLatestValues(data: TenantData, measurement: StoredDocument): void {
   }
   const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
   const latest = record(device[LATEST_MEASUREMENTS])
-  // built with entries, so a fragment or series named `__proto__` stays a key
-  const fragments: Array<[string, Record<string, unknown>]> = []
+  if (!before.has(source!)) {
+    before.set(source!, latest)
+  }
+  const start = record(before.get(source!))
+  // built with entries, so a fragment or series named `__proto__` stays a key;
+  // a fragment with a selected series gets at least `{}` in `c8y_PreviousMeasurements` (verified)
+  const fragments: Array<{ fragment: string, latest: Record<string, unknown>, replaced: Array<[string, Record<string, unknown>]> }> = []
   for (const [fragment, value] of Object.entries(measurement)) {
     const fragmentSeries = record(value)
     if (!fragmentSeries || fragment === 'source') {
       continue
     }
     const all = data.options.has(optionKey(LATEST_VALUES, '*')) || data.options.has(optionKey(LATEST_VALUES, `${fragment}.*`))
-    const stored = record(latest?.[fragment])
+    const storedLatest = record(latest?.[fragment])
     const changed: Array<[string, Record<string, unknown>]> = []
+    const replaced: Array<[string, Record<string, unknown>]> = []
     for (const [series, entry] of Object.entries(fragmentSeries)) {
       const point = record(entry)
       if (typeof point?.value !== 'number' || (!all && !data.options.has(optionKey(LATEST_VALUES, `${fragment}.${series}`)))) {
         continue
       }
-      const previous = record(stored?.[series])
+      const current = record(storedLatest?.[series])
+      // verified: in a collection too, the entry from before the request
+      const replacedEntry = record(record(start?.[fragment])?.[series])
+      if (replacedEntry) {
+        replaced.push([series, replacedEntry])
+      }
       // verified: a `time` field of the series does not replace the measurement's time
       const { value: number, unit, time: _time, ...extras } = point
-      changed.push([series, { ...previous, time: measurement.time, value: number, unit: unit !== undefined && unit !== null && unit !== '' ? unit : previous?.unit ?? null, ...extras }])
+      changed.push([series, { ...current, time: measurement.time, value: number, unit: unit !== undefined && unit !== null && unit !== '' ? unit : current?.unit ?? null, ...extras }])
     }
     if (changed.length > 0) {
-      fragments.push([fragment, Object.fromEntries([...Object.entries(stored ?? {}), ...changed])])
+      fragments.push({ fragment, latest: Object.fromEntries([...Object.entries(storedLatest ?? {}), ...changed]), replaced })
     }
   }
   if (fragments.length > 0) {
-    data.managedObjects.set(source!, { ...device, [LATEST_MEASUREMENTS]: Object.fromEntries([...Object.entries(latest ?? {}), ...fragments]) })
+    const storedPrevious = record(device[PREVIOUS_MEASUREMENTS])
+    data.managedObjects.set(source!, {
+      ...device,
+      [LATEST_MEASUREMENTS]: Object.fromEntries([...Object.entries(latest ?? {}), ...fragments.map((item) => [item.fragment, item.latest])]),
+      [PREVIOUS_MEASUREMENTS]: Object.fromEntries([
+        ...Object.entries(storedPrevious ?? {}),
+        ...fragments.map((item) => [item.fragment, Object.fromEntries([...Object.entries(record(storedPrevious?.[item.fragment]) ?? {}), ...item.replaced])]),
+      ]),
+    })
   }
 }
 
@@ -1202,8 +1225,9 @@ function postMeasurementCollection(data: TenantData, body: Record<string, unknow
   // verified: within one collection the newest measurement of a series wins
   // (the later one on equal times); across requests the last one to arrive
   const times = created.map((document) => parseIsoTime(document.time))
+  const before = new Map<string, unknown>()
   for (const index of created.map((_, index) => index).sort((a, b) => times[a]! - times[b]!)) {
-    feedLatestValues(data, created[index]!)
+    feedLatestValues(data, created[index]!, before)
   }
   return Response.json({ measurements: created.map((document) => renderDocument(data, resource, document)) }, { status: 201 })
 }

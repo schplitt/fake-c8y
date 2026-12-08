@@ -307,6 +307,125 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
     },
   },
   {
+    name: 'inventory: previous measurements next to the latest ones',
+    verifies: ['previous-values'],
+    async run({ client, unique }) {
+      const category = 'measurement.series.latestvalue'
+      const enabled = '/tenant/options/configuration/measurement.series.previousvalue.enabled'
+      const original = await api(client, 'GET', enabled)
+      try {
+        await api(client, 'DELETE', enabled)
+        expect((await api(client, 'PUT', `/tenant/options/${category}/c8y_Prev.*`, { value: 'true' })).status).toBe(200)
+        // a fragment the client sends is dropped, on create and update
+        const created = await api(client, 'POST', MO, { name: `previous-${unique}`, c8y_PreviousMeasurements: { c8y_Mine: { x: { value: 1 } } } })
+        expect(created.status).toBe(201)
+        expect(created.body).not.toHaveProperty('c8y_PreviousMeasurements')
+        const id = created.body.id as string
+        const previous = async (query = 'withLatestValues=true') => (await getJson(client, `${MO}/${id}?${query}`)).c8y_PreviousMeasurements
+        expect(await previous()).toBeUndefined()
+        const measure = async (minute: number, fragments: Json, headers: Record<string, string> = {}) => {
+          const res = await client.core.fetch('/measurement/measurements', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'accept': 'application/json', ...headers },
+            body: JSON.stringify({ source: { id }, type: `previous-${unique}`, time: time(minute), ...fragments }),
+          })
+          expect(res.status).toBe(201)
+        }
+
+        // after one point an empty fragment, after the second the entry latest
+        // had; only for the series the latest-value options select
+        await measure(5, { c8y_Prev: { T: { value: 1, unit: 'C', quality: 'good' } }, c8y_NotSelected: { x: { value: 1 } } })
+        expect(await previous()).toEqual({ c8y_Prev: {} })
+        await measure(6, { c8y_Prev: { T: { value: 2 }, U: { value: 100, unit: 'V' } }, c8y_NotSelected: { x: { value: 2 } } })
+        expect(await previous()).toEqual({ c8y_Prev: { T: { time: time(5), value: 1, unit: 'C', quality: 'good' } } })
+        // a third point shifts it, also an older one (the last to arrive wins)
+        await measure(7, { c8y_Prev: { T: { value: 3, time: '2020-01-01T00:00:00.000Z' } } })
+        expect(await previous()).toEqual({ c8y_Prev: { T: { time: time(6), value: 2, unit: 'C', quality: 'good' } } })
+        await measure(1, { c8y_Prev: { T: { value: 4, unit: 'K', extra: 'e' } } })
+        expect(await previous()).toEqual({ c8y_Prev: { T: { time: time(7), value: 3, unit: 'C', quality: 'good' } } })
+        await measure(2, { c8y_Prev: { U: { value: 101 } } })
+        expect(await previous()).toEqual({
+          c8y_Prev: { T: { time: time(7), value: 3, unit: 'C', quality: 'good' }, U: { time: time(6), value: 100, unit: 'V' } },
+        })
+        await measure(3, { c8y_Prev: { T: { value: 5, unit: null } } })
+        expect((await previous()).c8y_Prev.T).toEqual({ time: time(1), value: 4, unit: 'K', quality: 'good', extra: 'e' })
+
+        // shown only with withLatestValues=true, in the list too; has() does not find it
+        expect(await previous('')).toBeUndefined()
+        const [listed] = (await getJson(client, `${MO}?ids=${id}&withLatestValues=true`)).managedObjects
+        expect(listed.c8y_PreviousMeasurements.c8y_Prev.T.value).toBe(4)
+        const [plain] = (await getJson(client, `${MO}?ids=${id}`)).managedObjects
+        expect(plain).not.toHaveProperty('c8y_PreviousMeasurements')
+        for (const fragment of ['c8y_PreviousMeasurements', 'c8y_PreviousMeasurements.c8y_Prev']) {
+          const found = await getJson(client, `${MO}?${new URLSearchParams({ query: `$filter=(has(${fragment}) and name eq 'previous-${unique}')` })}`)
+          expect(found.managedObjects, fragment).toEqual([])
+        }
+        // fragmentType does not find it either; a filter on its values does
+        expect((await getJson(client, `${MO}?fragmentType=c8y_PreviousMeasurements&ids=${id}`)).managedObjects).toEqual([])
+        expect((await getJson(client, `${MO}?fragmentType=c8y_LatestMeasurements&ids=${id}`)).managedObjects.map((mo: Json) => mo.id)).toEqual([id])
+        const byValue = await getJson(client, `${MO}?${new URLSearchParams({ query: `$filter=(c8y_PreviousMeasurements.c8y_Prev.T.value eq 4 and name eq 'previous-${unique}')` })}`)
+        expect(byValue.managedObjects.map((mo: Json) => mo.id)).toEqual([id])
+
+        // a collection replaces the entry from before the request, whatever its order
+        const collection = async (items: Array<[number, number]>) => {
+          const res = await client.core.fetch('/measurement/measurements', {
+            method: 'POST',
+            headers: { 'content-type': 'application/vnd.com.nsn.cumulocity.measurementcollection+json', 'accept': 'application/json' },
+            body: JSON.stringify({ measurements: items.map(([minute, value]) => ({ source: { id }, type: `previous-${unique}`, time: time(minute), c8y_Prev: { T: { value } } })) }),
+          })
+          expect(res.status).toBe(201)
+          return (await previous()).c8y_Prev.T.value
+        }
+        expect(await collection([[30, 10], [10, 11]])).toBe(5)
+        expect(await collection([[9, 12], [20, 13], [8, 14]])).toBe(10)
+
+        // TRANSIENT and CEP store nothing, QUIESCENT does
+        for (const mode of ['TRANSIENT', 'CEP']) {
+          await measure(40, { c8y_Prev: { T: { value: 99 } } }, { 'X-Cumulocity-Processing-Mode': mode })
+          expect((await previous()).c8y_Prev.T.value).toBe(10)
+        }
+        await measure(41, { c8y_Prev: { T: { value: 15 } } }, { 'X-Cumulocity-Processing-Mode': 'QUIESCENT' })
+        expect((await previous()).c8y_Prev.T.value).toBe(13)
+
+        // a client update neither replaces nor removes it, and its answer never shows it
+        const before = await previous()
+        for (const value of [{ c8y_Mine: { x: { value: 1 } } }, null]) {
+          const updated = await api(client, 'PUT', `${MO}/${id}?withLatestValues=true`, { c8y_PreviousMeasurements: value })
+          expect(updated.status).toBe(200)
+          expect(updated.body).not.toHaveProperty('c8y_PreviousMeasurements')
+          expect(await previous()).toEqual(before)
+        }
+
+        // deleting the measurements keeps it
+        expect((await api(client, 'DELETE', `/measurement/measurements?source=${id}`)).status).toBe(204)
+        await eventually(async () => {
+          expect((await getJson(client, `/measurement/measurements?source=${id}`)).measurements).toEqual([])
+        }, 20000)
+        expect(await previous()).toEqual(before)
+
+        // a series no longer selected keeps its entry
+        await api(client, 'DELETE', `/tenant/options/${category}/c8y_Prev.*`)
+        await measure(50, { c8y_Prev: { T: { value: 16 } } })
+        expect(await previous()).toEqual(before)
+
+        // the option `configuration`/`measurement.series.previousvalue.enabled`
+        // turns nothing off, also `false`
+        expect((await api(client, 'PUT', `/tenant/options/${category}/c8y_Prev.*`, { value: 'true' })).status).toBe(200)
+        expect((await api(client, 'PUT', enabled, { value: 'false' })).status).toBe(200)
+        await measure(51, { c8y_Prev: { T: { value: 17 } } })
+        // the entry from before, not the unselected point
+        expect((await previous()).c8y_Prev.T.value).toBe(15)
+      } finally {
+        await client.core.fetch(`/tenant/options/${category}/${encodeURIComponent('c8y_Prev.*')}`, { method: 'DELETE' }).catch(() => {})
+        if (original.status === 200) {
+          await api(client, 'PUT', enabled, { value: original.body.value })
+        } else {
+          await api(client, 'DELETE', enabled)
+        }
+      }
+    },
+  },
+  {
     name: 'inventory: not with a function, a parenthesized expression, or another not',
     verifies: ['query-not-operand'],
     async run({ client, unique }) {

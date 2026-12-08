@@ -52,6 +52,10 @@ const COMPARISONS = new Set(['eq', 'gt', 'ge', 'lt', 'le'])
 // parameter wrapped twice), and `has(a=b)` (verified); other characters are
 // left alone.
 const PATH = /^[^/[\]=]+$/
+// fed from measurements (latest values), shown only on request
+export const LATEST_MEASUREMENTS = 'c8y_LatestMeasurements'
+// fed from measurements next to `c8y_LatestMeasurements`; `has()` and `fragmentType` never find it (verified)
+export const PREVIOUS_MEASUREMENTS = 'c8y_PreviousMeasurements'
 /**
  * Standard managed object properties, for which `has()` is "not supported"
  * (verified against the platform: the query matches nothing).
@@ -431,12 +435,14 @@ function queryDate(value: string): number | 'invalid' {
 
 /**
  * `has(fragment)`: the property exists. Standard properties are "not
- * supported": the platform matches nothing for them.
+ * supported": the platform matches nothing for them, nor for
+ * `c8y_PreviousMeasurements` (verified).
  * @param document
  * @param fragment
  */
 function hasFragment(document: Record<string, unknown>, fragment: string): boolean {
-  return !STANDARD_PROPERTIES.has(fragment.split('.')[0]!) && readValues(document, fragment).length > 0
+  const root = fragment.split('.')[0]!
+  return !STANDARD_PROPERTIES.has(root) && root !== PREVIOUS_MEASUREMENTS && readValues(document, fragment).length > 0
 }
 
 function parseFilter(input: string, data: TenantData): ParsedQuery['filter'] {
