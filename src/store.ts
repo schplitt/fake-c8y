@@ -13,6 +13,7 @@ import type { Access } from './api/access'
 import type { C8yRequest, C8yUser } from './types'
 import type { StoredUsageDay, UsageLog } from './api/statistics'
 import type { StoredTrustedCertificate } from './api/tenant-admin'
+import type { C8ySystemOptionInput } from './api/tenant'
 import { Collection } from './collection'
 import { generatedView } from './generators'
 import { addDefaultUserManagement } from './user-defaults'
@@ -69,6 +70,12 @@ export interface WorldContext {
    * world option, default the host of `baseUrl`).
    */
   domain: string
+  /**
+   * The system options `GET /tenant/system/options` answers with: the
+   * platform's defaults with the `systemOptions` world option laid over them.
+   * Per world, not tenant data.
+   */
+  systemOptions: ReadonlyArray<C8ySystemOptionInput>
   /**
    * Next id, from one sequence shared by all collections of all tenants. The
    * kind picks the format (see the `ids` world option): managed objects and

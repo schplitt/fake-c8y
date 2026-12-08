@@ -27,6 +27,7 @@ const world = createWorld({
 | `tenantOptions`    | none                                     | Tenant options in the microservice's own settings category.                                                                                 |
 | `baseUrl`          | `'https://t12345.cumulocity.test'`       | Base URL in `self` and `next` links.                                                                                                        |
 | `domain`           | host of `baseUrl`                        | `domainName` of `GET /tenant/currentTenant`, for every tenant. Not routing: requests are still matched by the origin of `baseUrl`.          |
+| `systemOptions`    | the platform's defaults                  | Laid over the default system options: the same category and key replaces in place, new ones are appended. Defaults cannot be removed.       |
 | `bootstrapUser`    | `'servicebootstrap_test'`                | Bootstrap user, allowed to read `/application/currentApplication`. With a `manifest`: `servicebootstrap_<name>`.                            |
 | `settingsCategory` | `'service'`                              | The microservice's own tenant option category. Its `credentials.*` options read decrypted. With a `manifest`: the manifest's.               |
 | `manifest`         | none                                     | The microservice's `cumulocity.json`. Makes it an application, see [The deployed microservice](services.md#the-deployed-microservice).      |

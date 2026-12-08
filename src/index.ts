@@ -30,6 +30,8 @@ import { C8Y_SPEC_PATHS } from './capabilities.generated'
 import { checkServiceSeed, defineService, serviceStateKey, serviceStore, toJson } from './services'
 import type { C8yMicroserviceManifest } from './api/applications'
 import { applicationOfCredentials, applicationSettings, BOOTSTRAP_USER, deleteApplication, microserviceFromManifest, renderApplication, renderApplicationUser, settingsCategoryOf, subscribe, subscribedMicroservice, unsubscribe, updateApplication } from './api/applications'
+import type { C8ySystemOptionInput } from './api/tenant'
+import { SYSTEM_OPTIONS } from './api/tenant'
 
 // Real platform endpoints the public OpenAPI spec lacks, so that a request to
 // one without a handler answers 501 (kind 'endpoint') instead of the empty 404
@@ -253,6 +255,14 @@ export interface WorldOptions extends C8yWorldState {
    * @default the host of `baseUrl` (with port)
    */
   domain?: string
+  /**
+   * System options that `GET /tenant/system/options` answers with, laid over
+   * the platform's default list: an option with the same category and key
+   * replaces the default in place, new ones are added after the defaults.
+   * Defaults cannot be removed. Forks and `reset()` keep the list.
+   * @default the platform's defaults
+   */
+  systemOptions?: ReadonlyArray<C8ySystemOptionInput>
   /**
    * Bootstrap user of the microservice: may address `/application/currentApplication`.
    * @default 'servicebootstrap_test', with a `manifest` `servicebootstrap_<name>`
@@ -819,6 +829,37 @@ function deployedMicroservice(manifest: C8yMicroserviceManifest, options: WorldO
   return { manifest: { ...manifest }, contextPath, settingsCategory, bootstrapUser: options.bootstrapUser ?? `servicebootstrap_${name}` }
 }
 
+/**
+ * The system options of a world: the defaults, with `systemOptions` laid over
+ * them (same category and key replaces in place, new ones after).
+ * @param input - The `systemOptions` world option
+ */
+function mergeSystemOptions(input: ReadonlyArray<C8ySystemOptionInput> | undefined): ReadonlyArray<C8ySystemOptionInput> {
+  const merged = SYSTEM_OPTIONS.map((option) => ({ ...option }))
+  const seen = new Set<string>()
+  for (const option of input ?? []) {
+    const { category, key, value } = option
+    if (typeof category !== 'string' || category === '' || typeof key !== 'string' || key === '') {
+      throw new TypeError('fake-c8y: createWorld({ systemOptions }): every system option needs a non-empty category and key')
+    }
+    if (typeof value !== 'string') {
+      throw new TypeError(`fake-c8y: createWorld({ systemOptions }): the value of '${category}/${key}' must be a string`)
+    }
+    const id = optionKey(category, key)
+    if (seen.has(id)) {
+      throw new TypeError(`fake-c8y: createWorld({ systemOptions }): '${category}/${key}' is given twice`)
+    }
+    seen.add(id)
+    const index = merged.findIndex((item) => item.category === category && item.key === key)
+    if (index === -1) {
+      merged.push({ category, key, value })
+    } else {
+      merged[index] = { category, key, value }
+    }
+  }
+  return merged
+}
+
 function defaultSubscription(tenant: string): C8ySubscription {
   return { tenant, user: `service_${tenant}`, password: DEFAULTS.subscriptionPassword }
 }
@@ -1094,6 +1135,7 @@ function buildWorld(options: WorldOptions, base: ForkBase | undefined): World {
   const context: WorldContext = {
     baseUrl,
     domain: options.domain ?? new URL(baseUrl).host,
+    systemOptions: mergeSystemOptions(options.systemOptions),
     newId: (kind = 'document') => (options.ids === 'sequential' ? String(nextId++) : scatteredId(nextId++, kind)),
     reserveIds: (count) => {
       const first = nextId
@@ -2867,6 +2909,7 @@ export { LIVE_CAPACITY } from './generators'
 export type { C8yGeneratedSeriesInput, C8yMeasurementGeneratorInput, C8yTimeRange, C8yWave, GeneratorSnapshot, MeasurementTombstone, PointTombstone, RangeTombstone } from './generators'
 export type { C8yNewDeviceRequestStatus } from './api/registration'
 export type { C8yApplicationInput, C8yMicroserviceManifest } from './api/applications'
+export type { C8ySystemOptionInput } from './api/tenant'
 export { DEFAULT_APPLICATIONS } from './application-defaults'
 export { defineService } from './services'
 export type { C8yJson, C8yService, C8yServiceContext, C8yServiceDefinition, C8yServiceHandler, C8yServiceOptions, C8yServiceSeed, C8yServiceStateInput, C8yServiceStore } from './services'

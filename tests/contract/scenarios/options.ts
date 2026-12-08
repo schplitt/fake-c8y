@@ -207,6 +207,9 @@ export const optionsScenarios: ContractScenario[] = [
       const version = list.body.options.find((option: any) => option.category === 'system' && option.key === 'version')
       expect(version).toEqual({ category: 'system', key: 'version', value: expect.any(String) })
       expect((await api(client, 'GET', '/tenant/system/options/system/version')).body).toEqual(version)
+      // the API spec names it, but the platform does not list it by default
+      expect(list.body.options.find((option: any) => option.category === 'password' && option.key === 'limit.validity')).toBeUndefined()
+      expect((await api(client, 'GET', '/tenant/system/options/password/limit.validity')).status).toBe(404)
       const unknown = await api(client, 'GET', '/tenant/system/options/system/nope')
       expect(unknown.status).toBe(404)
       expect(unknown.body.error).toBe('options/Not Found')
