@@ -135,7 +135,7 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
   },
   {
     name: 'inventory: supported series and measurements of a device, availability',
-    verifies: ['supported-series-numeric', 'supported-series-after-delete', 'availability-not-in-cache', 'latest-values-ignored'],
+    verifies: ['supported-series-numeric', 'supported-series-after-delete', 'availability-not-in-cache'],
     async run({ client, unique }) {
       const { data: device } = await client.inventory.create({ name: `series-${unique}`, c8y_IsDevice: {} } as any)
       const { data: empty } = await client.inventory.create({ name: `empty-${unique}`, c8y_IsDevice: {} } as any)
@@ -172,10 +172,138 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
         expect(availability.body).toMatchObject({ error: 'availability/Not Found', message: `Availability for device with id ${id} not found in cache` })
       }
 
-      // withLatestValues (a feature preview) is ignored
+      // without a `measurement.series.latestvalue` option nothing is stored
       expect(await getJson(client, `${MO}/${device.id}?withLatestValues=true`)).not.toHaveProperty('c8y_LatestMeasurements')
       const [listed] = (await getJson(client, `${MO}?ids=${device.id}&withLatestValues=true`)).managedObjects
       expect(listed).not.toHaveProperty('c8y_LatestMeasurements')
+    },
+  },
+  {
+    name: 'inventory: latest measurements from the measurement.series.latestvalue options',
+    verifies: ['latest-values', 'latest-values-entry'],
+    async run({ client, unique }) {
+      const category = 'measurement.series.latestvalue'
+      const keys = ['c8y_Temperature.T', 'c8y_Humidity.*', '*', '*.*', 'c8y_Glob*.g', 'c8y_Other']
+      const option = (key: string, value: string) => api(client, 'PUT', `/tenant/options/${category}/${encodeURIComponent(key)}`, { value })
+      try {
+        // a fragment the client sends is dropped, on create and update
+        const created = await api(client, 'POST', MO, { name: `latest-${unique}`, c8y_LatestMeasurements: { c8y_Mine: { x: { value: 1 } } } })
+        expect(created.status).toBe(201)
+        expect(created.body).not.toHaveProperty('c8y_LatestMeasurements')
+        const id = created.body.id as string
+        const latest = async (query = 'withLatestValues=true') => (await getJson(client, `${MO}/${id}?${query}`)).c8y_LatestMeasurements
+        expect(await latest()).toBeUndefined()
+
+        // the key selects the series: `<fragment>.<series>` or `<fragment>.*`;
+        // any value turns it on, also an empty one
+        expect((await option('c8y_Temperature.T', 'true')).status).toBe(200)
+        expect((await option('c8y_Humidity.*', '')).status).toBe(200)
+        // no other wildcard, and not a fragment alone
+        for (const key of ['*.*', 'c8y_Glob*.g', 'c8y_Other']) {
+          expect((await option(key, 'true')).status).toBe(200)
+        }
+        const measure = (minute: number, fragments: Json, headers: Record<string, string> = {}) => client.core.fetch('/measurement/measurements', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'accept': 'application/json', ...headers },
+          body: JSON.stringify({ source: { id }, type: `latest-${unique}`, time: time(minute), ...fragments }),
+        })
+        const { lastUpdated } = await getJson(client, `${MO}/${id}`)
+        expect((await measure(5, {
+          c8y_Temperature: { T: { value: 20, unit: 'C' }, A: { value: 3 } },
+          // only numeric values; other fields of the series come along
+          c8y_Humidity: { h: { value: 50, quality: 'good' }, flag: { value: true }, none: { unit: 'x' } },
+          c8y_Glob1: { g: { value: 1 } },
+          c8y_Other: { o: { value: 1 } },
+        })).status).toBe(201)
+        // at once, with the measurement's time and `unit: null` without one
+        expect(await latest()).toEqual({
+          c8y_Temperature: { T: { time: time(5), value: 20, unit: 'C' } },
+          c8y_Humidity: { h: { time: time(5), value: 50, unit: null, quality: 'good' } },
+        })
+        // the device's lastUpdated stays, the fragment is stored on it
+        expect((await getJson(client, `${MO}/${id}`)).lastUpdated).toBe(lastUpdated)
+        // a `time` field of the series does not replace the measurement's time
+        await measure(5, { c8y_Humidity: { t: { value: 1, time: '2020-01-01T00:00:00.000Z' } } })
+        expect((await latest()).c8y_Humidity.t).toEqual({ time: time(5), value: 1, unit: null })
+        const filtered = await getJson(client, `${MO}?${new URLSearchParams({ query: `$filter=(has(c8y_LatestMeasurements) and name eq 'latest-${unique}')` })}`)
+        expect(filtered.managedObjects.map((mo: Json) => mo.id)).toEqual([id])
+
+        // `*` alone selects every series
+        expect((await option('*', 'true')).status).toBe(200)
+        await measure(6, { c8y_Glob1: { g: { value: 2 } }, c8y_Other: { o: { value: 2 } } })
+        expect(await latest()).toMatchObject({ c8y_Glob1: { g: { time: time(6), value: 2, unit: null } }, c8y_Other: { o: { time: time(6), value: 2, unit: null } } })
+        await api(client, 'DELETE', `/tenant/options/${category}/*`)
+
+        // shown only with withLatestValues=true (any case), in the list too
+        expect(await latest('')).toBeUndefined()
+        expect(await latest('withLatestValues=TRUE')).toBeDefined()
+        for (const query of ['withLatestValues=false', 'withLatestValues=1']) {
+          expect(await latest(query)).toBeUndefined()
+        }
+        const [listed] = (await getJson(client, `${MO}?ids=${id}&withLatestValues=true`)).managedObjects
+        expect(listed.c8y_LatestMeasurements.c8y_Temperature.T.value).toBe(20)
+        const [plain] = (await getJson(client, `${MO}?ids=${id}`)).managedObjects
+        expect(plain).not.toHaveProperty('c8y_LatestMeasurements')
+
+        // the last to arrive wins, also an older one; no or an empty unit keeps the unit
+        await measure(1, { c8y_Temperature: { T: { value: 10 } } })
+        expect((await latest()).c8y_Temperature.T).toEqual({ time: time(1), value: 10, unit: 'C' })
+        await measure(2, { c8y_Temperature: { T: { value: 11, unit: '' } } })
+        expect((await latest()).c8y_Temperature.T).toEqual({ time: time(2), value: 11, unit: 'C' })
+        await measure(3, { c8y_Temperature: { T: { value: 12, unit: 'K' } } })
+        expect((await latest()).c8y_Temperature.T).toEqual({ time: time(3), value: 12, unit: 'K' })
+
+        // in one collection the newest wins, the later one on equal times
+        const collection = async (items: Array<[number, number]>) => {
+          const res = await client.core.fetch('/measurement/measurements', {
+            method: 'POST',
+            headers: { 'content-type': 'application/vnd.com.nsn.cumulocity.measurementcollection+json', 'accept': 'application/json' },
+            body: JSON.stringify({ measurements: items.map(([minute, value]) => ({ source: { id }, type: `latest-${unique}`, time: time(minute), c8y_Humidity: { h: { value } } })) }),
+          })
+          expect(res.status).toBe(201)
+          return (await latest()).c8y_Humidity.h
+        }
+        expect(await collection([[30, 1], [10, 2]])).toEqual({ time: time(30), value: 1, unit: null, quality: 'good' })
+        expect(await collection([[9, 3], [20, 4]])).toEqual({ time: time(20), value: 4, unit: null, quality: 'good' })
+        expect(await collection([[7, 5], [7, 6]])).toEqual({ time: time(7), value: 6, unit: null, quality: 'good' })
+
+        // TRANSIENT and CEP store nothing, QUIESCENT does
+        for (const mode of ['TRANSIENT', 'CEP']) {
+          expect((await measure(40, { c8y_Temperature: { T: { value: 99 } } }, { 'X-Cumulocity-Processing-Mode': mode })).status).toBe(201)
+          expect((await latest()).c8y_Temperature.T.value).toBe(12)
+        }
+        expect((await measure(41, { c8y_Temperature: { T: { value: 13 } } }, { 'X-Cumulocity-Processing-Mode': 'QUIESCENT' })).status).toBe(201)
+        expect((await latest()).c8y_Temperature.T.value).toBe(13)
+
+        // a client update neither replaces nor removes it
+        for (const value of [{ c8y_Mine: { x: { value: 1 } } }, null]) {
+          const updated = await api(client, 'PUT', `${MO}/${id}`, { c8y_LatestMeasurements: value })
+          expect(updated.status).toBe(200)
+          expect(updated.body).not.toHaveProperty('c8y_LatestMeasurements')
+          expect(Object.keys(await latest()).sort()).toEqual(['c8y_Glob1', 'c8y_Humidity', 'c8y_Other', 'c8y_Temperature'])
+        }
+        // the answer of an update never shows it, also with withLatestValues=true
+        const renamed = await api(client, 'PUT', `${MO}/${id}?withLatestValues=true`, { name: `latest-${unique}` })
+        expect(renamed.status).toBe(200)
+        expect(renamed.body).not.toHaveProperty('c8y_LatestMeasurements')
+
+        // deleting the measurements keeps it
+        const before = await latest()
+        expect((await api(client, 'DELETE', `/measurement/measurements?source=${id}`)).status).toBe(204)
+        await eventually(async () => {
+          expect((await getJson(client, `/measurement/measurements?source=${id}`)).measurements).toEqual([])
+        }, 20000)
+        expect(await latest()).toEqual(before)
+
+        // an option change applies at once
+        await api(client, 'DELETE', `/tenant/options/${category}/c8y_Temperature.T`)
+        await measure(50, { c8y_Temperature: { T: { value: 14 } } })
+        expect((await latest()).c8y_Temperature.T.value).toBe(13)
+      } finally {
+        for (const key of keys) {
+          await client.core.fetch(`/tenant/options/${category}/${encodeURIComponent(key)}`, { method: 'DELETE' }).catch(() => {})
+        }
+      }
     },
   },
   {

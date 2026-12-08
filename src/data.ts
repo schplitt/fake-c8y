@@ -874,7 +874,7 @@ function collectionView(tenant: () => TenantData, collection: DocumentCollection
   const render = (data: TenantData, documents: Iterable<StoredDocument>) => {
     if (collection === 'managedObjects') {
       const parents = parentIndex(data)
-      return [...documents].map((document) => renderManagedObject(data, document, { withParents: true, parents }))
+      return [...documents].map((document) => renderManagedObject(data, document, { withParents: true, parents, withLatestValues: true }))
     }
     const resource = Object.values(RESOURCES).find((item) => item.collection === collection)!
     return [...documents].map((document) => renderDocument(data, resource, document))
