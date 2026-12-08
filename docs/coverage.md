@@ -22,7 +22,7 @@ if (valid) {
 
 The `kind` of an unhandled request:
 
-- `'endpoint'`: a platform endpoint (in the OpenAPI spec) that the fake does not emulate.
+- `'endpoint'`: a platform endpoint that the fake does not emulate: one in the OpenAPI spec, or one of the few the public `@c8y/client` package calls that the spec lacks (such as `GET /tenant/security-options/{category}/{key}`). Other paths within the spec's APIs that the spec does not know answer the platform's empty 404 and land in `platformErrors`.
 - `'feature'`: an emulated endpoint, but a query parameter or request variant is not emulated. Override handlers and services report this kind with `UnsupportedRequestError` and `ctx.unsupported()`.
 - `'outside-spec'`: a path outside the core API and outside `/service/**`, or a default microservice (such as `smartrule`) without a registered service. The platform answers it somehow; the fake cannot know how.
 - `'error'`: the fake, an override, or a service handler threw. The world answered 500.

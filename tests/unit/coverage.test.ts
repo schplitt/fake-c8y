@@ -45,6 +45,44 @@ describe('coverage', () => {
     expect(world.coverage()).toEqual({ valid: true, unhandled: [], platformErrors: [] })
   })
 
+  it('treats real endpoints outside the spec as not emulated', async () => {
+    const reported: Array<[string, string]> = []
+    const world = createWorld({ unsupported: 'platform', onUnsupported: (request) => reported.push([request.path, request.kind]) })
+    const pump = world.device({ name: 'Pump' })
+    const options = await get(world, '/tenant/security-options/password/limit.validity')
+    expect(options.status).toBe(501)
+    expect((await get(world, '/tenant/security-options')).status).toBe(501)
+    // an existing path in the spec with a method only outside it
+    expect((await get(world, '/devicecontrol/newDeviceRequests/acceptAll', 'POST')).status).toBe(501)
+    expect((await get(world, `/inventory/managedObjects/${pump}/kpis`)).status).toBe(501)
+    // another method on a listed path is still the platform's 405
+    expect((await get(world, '/user/passwordReset', 'DELETE')).status).toBe(405)
+    const coverage = world.coverage()
+    expect(coverage.valid).toBe(false)
+    const unhandled: Array<[string, string]> = [
+      ['/tenant/security-options/password/limit.validity', 'endpoint'],
+      ['/tenant/security-options', 'endpoint'],
+      ['/devicecontrol/newDeviceRequests/acceptAll', 'endpoint'],
+      [`/inventory/managedObjects/${pump}/kpis`, 'endpoint'],
+    ]
+    expect(coverage.unhandled.map(({ path, kind }) => [path, kind])).toEqual(unhandled)
+    expect(reported).toEqual(unhandled)
+    expect(coverage.platformErrors.map(({ method, path, status }) => [method, path, status])).toEqual([['DELETE', '/user/passwordReset', 405]])
+  })
+
+  it('records the empty 404 that replaces a handler error in platformErrors', async () => {
+    const world = createWorld({ unsupported: 'platform' })
+    const pump = world.device({ name: 'Pump' })
+    // the inventory handler answers this path before the spec check does
+    const path = `/inventory/managedObjects/${pump}/childDevices/1/nothing`
+    const response = await get(world, path)
+    expect(response.status).toBe(404)
+    expect(await response.text()).toBe('')
+    const coverage = world.coverage()
+    expect(coverage.valid).toBe(true)
+    expect(coverage.platformErrors.map(({ method, path, status }) => [method, path, status])).toEqual([['GET', path, 404]])
+  })
+
   it('is per fork', async () => {
     const base = createWorld()
     const [a, b] = [base.fork(), base.fork()]

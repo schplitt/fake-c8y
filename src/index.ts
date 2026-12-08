@@ -31,9 +31,39 @@ import { checkServiceSeed, defineService, serviceStateKey, serviceStore, toJson 
 import type { C8yMicroserviceManifest } from './api/applications'
 import { applicationOfCredentials, applicationSettings, BOOTSTRAP_USER, deleteApplication, microserviceFromManifest, renderApplication, renderApplicationUser, settingsCategoryOf, subscribe, subscribedMicroservice, unsubscribe, updateApplication } from './api/applications'
 
-// The spec's endpoints, to tell "not emulated" (501) from "the platform does not
-// have this endpoint" (404) or "not this method" (405).
-const SPEC_ROUTES = C8Y_SPEC_PATHS.map((entry) => {
+// Real platform endpoints the public OpenAPI spec lacks, so that a request to
+// one without a handler answers 501 (kind 'endpoint') instead of the empty 404
+// of an unknown path. Rule for additions: only endpoints the public
+// `@c8y/client` package calls; nothing else.
+// C8Y_SPEC_PATHS stays the spec's list.
+const PATHS_OUTSIDE_SPEC = [
+  'DELETE /application/applications/{id}/binaries/plugins/{pluginName}',
+  'DELETE /tenant/security-options/{category}/{key}',
+  'DELETE /user/{tenantId}/users/{userId}/totpSecret/revoke',
+  'GET /application/applications/{id}/logs/{instanceName}',
+  'GET /application/applications/{id}/manifest',
+  'GET /inventory/managedObjects/{id}/kpis',
+  'GET /tenant/security-options',
+  'GET /tenant/security-options/{category}/{key}',
+  'GET /user/passwordReset/validate',
+  'POST /application/applications/{id}/binaries/files',
+  'POST /application/applications/{id}/binaries/plugins/{pluginName}',
+  'POST /application/applications/{id}/refresh',
+  'POST /devicecontrol/newDeviceRequests/acceptAll',
+  'POST /tenant/security-options',
+  'POST /user/passwordReset',
+  'POST /user/pin',
+  'PUT /tenant/security-options/{category}/{key}',
+  'PUT /tenant/support-user/disable',
+  'PUT /tenant/support-user/enable',
+  'PUT /user/currentUserPhone',
+  'PUT /user/passwordReset',
+  'PUT /user/{tenantId}/users/{userId}/password',
+]
+
+// The spec's endpoints and the ones above, to tell "not emulated" (501) from
+// "the platform does not have this endpoint" (404) or "not this method" (405).
+const SPEC_ROUTES = [...C8Y_SPEC_PATHS, ...PATHS_OUTSIDE_SPEC].map((entry) => {
   const [method, template] = entry.split(' ') as [string, string]
   const pattern = template.split(/\{[^}]+\}/).map((literal) => literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')
   return { method, pattern: new RegExp(`^${pattern}/?$`) }
@@ -44,8 +74,9 @@ const EMPTY_ERROR_DOMAINS = new Set(['user', 'tenant', 'audit', 'retention', 'no
 
 /**
  * How the platform would answer a request the fake does not emulate: 404 for a
- * path the spec does not know (within the spec's APIs), 405 for a known path
- * with another method, otherwise nothing (the request is unsupported).
+ * path neither the spec nor `PATHS_OUTSIDE_SPEC` knows (within the spec's
+ * APIs), 405 for a known path with another method, otherwise nothing (the
+ * request is unsupported).
  * @param method - Request method
  * @param path - Raw request path
  */
@@ -1816,7 +1847,10 @@ function buildWorld(options: WorldOptions, base: ForkBase | undefined): World {
           // verified: a path or method the API does not have answers with an
           // empty body, also where a handler reads it as a resource
           const empty = specAnswer(method, specPath)
-          response = empty && (empty.status === 404 || response.status === 405) ? empty : response
+          if (empty && (empty.status === 404 || response.status === 405)) {
+            platformErrors.push(copyCall(call, { status: empty.status }))
+            response = empty
+          }
         }
         if (response) {
           return withLocation(withMediaType(method, segments, response, contentType, accept)).then((answered) => writeAnswer(method, segments, url.pathname, accept, answered))

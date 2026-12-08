@@ -170,8 +170,9 @@ export interface C8yUnhandledRequest extends C8yRequest {
   reason: string
   /**
    * What the fake is missing:
-   * - `'endpoint'`: an endpoint of the platform's API (in its OpenAPI spec)
-   *   that the fake does not emulate.
+   * - `'endpoint'`: an endpoint of the platform's API (in its OpenAPI spec,
+   *   or one of the few real endpoints the spec lacks that the public
+   *   `@c8y/client` package calls) that the fake does not emulate.
    * - `'feature'`: an emulated endpoint, but a query parameter or a variant of
    *   the request (e.g. a bulk operation on a dynamic group) is not emulated.
    * - `'outside-spec'`: a path outside the core API's spec and outside
