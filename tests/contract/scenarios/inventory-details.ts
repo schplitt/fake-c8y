@@ -426,6 +426,43 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
     },
   },
   {
+    name: 'inventory: previous measurements of a series new in a collection, and the count',
+    verifies: ['previous-values'],
+    async run({ client, unique }) {
+      const category = 'measurement.series.latestvalue'
+      await api(client, 'PUT', `/tenant/options/${category}/c8y_PrevNew.*`, { value: 'true' })
+      try {
+        const type = `previous-new-${unique}`
+        const cases: Array<[Array<[number, number]>, number]> = [
+          [[[5, 1], [3, 2]], 1],
+          [[[3, 1], [5, 2]], 2],
+          [[[3, 1], [5, 2], [4, 3]], 2],
+        ]
+        for (const [items, latest] of cases) {
+          const id = (await api(client, 'POST', MO, { name: `previous-new-${unique}`, type })).body.id as string
+          const res = await client.core.fetch('/measurement/measurements', {
+            method: 'POST',
+            headers: { 'content-type': 'application/vnd.com.nsn.cumulocity.measurementcollection+json', 'accept': 'application/json' },
+            body: JSON.stringify({ measurements: items.map(([minute, value]) => ({ source: { id }, type, time: time(minute), c8y_PrevNew: { T: { value } } })) }),
+          })
+          expect(res.status).toBe(201)
+          // the newest point is the latest; a series without an earlier entry gets none, also when it repeats
+          const mo = await getJson(client, `${MO}/${id}?withLatestValues=true`)
+          expect(mo.c8y_LatestMeasurements.c8y_PrevNew.T).toEqual({ time: time(5), value: latest, unit: null })
+          expect(mo.c8y_PreviousMeasurements).toEqual({ c8y_PrevNew: {} })
+        }
+        // the count does not find it by fragmentType either, like the list
+        for (const [fragment, expected] of [['c8y_PreviousMeasurements', 0], ['c8y_LatestMeasurements', 3]] as const) {
+          const count = await api(client, 'GET', `${MO}/count?fragmentType=${fragment}&type=${type}`)
+          expect(count.status).toBe(200)
+          expect(count.body, fragment).toBe(expected)
+        }
+      } finally {
+        await client.core.fetch(`/tenant/options/${category}/${encodeURIComponent('c8y_PrevNew.*')}`, { method: 'DELETE' }).catch(() => {})
+      }
+    },
+  },
+  {
     name: 'inventory: not with a function, a parenthesized expression, or another not',
     verifies: ['query-not-operand'],
     async run({ client, unique }) {
