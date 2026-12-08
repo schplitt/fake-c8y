@@ -8,7 +8,7 @@ import { CHILD_KINDS, descendants, optionKey, parentIds } from '../store'
 import { C8Y_ENDPOINTS, C8Y_ENUMS } from '../capabilities.generated'
 import { apiError, byTime, checkQuery, checkRequired, flag, inRange, paged, parsePlatformDate, raw, sourceId } from './http'
 import { ERROR_INFO } from './media'
-import { moSelf } from './inventory'
+import { LATEST_MEASUREMENTS, moSelf } from './inventory'
 import { deviceExternalIds } from './identity'
 import type { RealtimeApi } from '../realtime'
 import { clone, formatIsoTime, invalidTimeMessage, normalizeIsoTime, parseIsoTime } from '../utils'
@@ -290,8 +290,8 @@ function beyondYear9999(time: number): boolean {
  * @param body - Request body
  * @param now - Creation time (default: the world's clock)
  * @param request - Answering a request: alarms go through maintenance
- * suppression and the tenant's `alarm.type.mapping` options (seeding stores
- * them as given)
+ * suppression and the tenant's `alarm.type.mapping` options, a measurement
+ * feeds the latest values of its source (seeding stores them as given)
  * @param id - Its id (a seed's), else a new one
  * @returns The stored document, or an error response
  */
@@ -474,6 +474,9 @@ export function createDocument(data: TenantData, resource: Resource, body: Recor
     document[AGENT_ID] = agent
   }
   data[resource.collection].set(document.id, document)
+  if (resource.collection === 'measurements' && request) {
+    feedLatestValues(data, document)
+  }
   if (resource.collection === 'alarms') {
     refreshActiveAlarms(data, String(source))
     auditAlarmCreated(data, document)
@@ -633,6 +636,59 @@ export function activeAlarmsOf(data: TenantData, source: string, alarmIds: reado
   const status = Object.fromEntries(keys.map((key) => [key, counts.get(key) ?? 0]))
   if (JSON.stringify(status) !== JSON.stringify(previous)) {
     data.managedObjects.set(source, { ...document, c8y_ActiveAlarmsStatus: status })
+  }
+}
+
+const LATEST_VALUES = 'measurement.series.latestvalue'
+
+/**
+ * Stores the series of a measurement created through the API in
+ * `c8y_LatestMeasurements` of its source (verified): a series with a numeric
+ * `value` whose `<fragment>.<series>`, `<fragment>.*`, or `*` is a key of a
+ * tenant option of category `measurement.series.latestvalue` (any value; no
+ * other wildcard, not a fragment alone). The entry is `{ time, value, unit, ...the other
+ * fields of the series }` merged over the previous one: the last measurement
+ * to arrive wins, also an older one, and a missing, `null`, or empty unit
+ * keeps the previous unit (`null` without one). The device's `lastUpdated`
+ * stays; deleting measurements changes nothing. Skipped when the source is
+ * missing.
+ * @param data - Tenant data
+ * @param measurement - The stored measurement
+ */
+function feedLatestValues(data: TenantData, measurement: StoredDocument): void {
+  const source = sourceId(measurement)
+  const device = source === undefined ? undefined : data.managedObjects.get(source)
+  if (!device) {
+    return
+  }
+  const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+  const latest = record(device[LATEST_MEASUREMENTS])
+  // built with entries, so a fragment or series named `__proto__` stays a key
+  const fragments: Array<[string, Record<string, unknown>]> = []
+  for (const [fragment, value] of Object.entries(measurement)) {
+    const fragmentSeries = record(value)
+    if (!fragmentSeries || fragment === 'source') {
+      continue
+    }
+    const all = data.options.has(optionKey(LATEST_VALUES, '*')) || data.options.has(optionKey(LATEST_VALUES, `${fragment}.*`))
+    const stored = record(latest?.[fragment])
+    const changed: Array<[string, Record<string, unknown>]> = []
+    for (const [series, entry] of Object.entries(fragmentSeries)) {
+      const point = record(entry)
+      if (typeof point?.value !== 'number' || (!all && !data.options.has(optionKey(LATEST_VALUES, `${fragment}.${series}`)))) {
+        continue
+      }
+      const previous = record(stored?.[series])
+      // verified: a `time` field of the series does not replace the measurement's time
+      const { value: number, unit, time: _time, ...extras } = point
+      changed.push([series, { ...previous, time: measurement.time, value: number, unit: unit !== undefined && unit !== null && unit !== '' ? unit : previous?.unit ?? null, ...extras }])
+    }
+    if (changed.length > 0) {
+      fragments.push([fragment, Object.fromEntries([...Object.entries(stored ?? {}), ...changed])])
+    }
+  }
+  if (fragments.length > 0) {
+    data.managedObjects.set(source!, { ...device, [LATEST_MEASUREMENTS]: Object.fromEntries([...Object.entries(latest ?? {}), ...fragments]) })
   }
 }
 
@@ -1142,6 +1198,12 @@ function postMeasurementCollection(data: TenantData, body: Record<string, unknow
       return result
     }
     created.push(result)
+  }
+  // verified: within one collection the newest measurement of a series wins
+  // (the later one on equal times); across requests the last one to arrive
+  const times = created.map((document) => parseIsoTime(document.time))
+  for (const index of created.map((_, index) => index).sort((a, b) => times[a]! - times[b]!)) {
+    feedLatestValues(data, created[index]!)
   }
   return Response.json({ measurements: created.map((document) => renderDocument(data, resource, document)) }, { status: 201 })
 }

@@ -179,6 +179,9 @@ function basicManagedObject(data: TenantData, parent: StoredDocument, withType: 
   return rendered
 }
 
+// fed from measurements (latest values), shown only on request
+export const LATEST_MEASUREMENTS = 'c8y_LatestMeasurements'
+
 export interface RenderOptions {
   /**
    * Include child references (default true)
@@ -200,6 +203,10 @@ export interface RenderOptions {
    * Add `count` to child collections that are not empty
    */
   withChildrenCount?: boolean
+  /**
+   * Show `c8y_LatestMeasurements` (hidden otherwise, verified)
+   */
+  withLatestValues?: boolean
   /**
    * Parent index to reuse across a list
    */
@@ -268,7 +275,7 @@ export function renderManagedObject(data: TenantData, document: StoredDocument, 
     rendered[PARENT_KIND[kind]] = { references: parents[kind]!.map((parent) => ({ managedObject: parent })) }
   }
   for (const [key, value] of Object.entries(stored)) {
-    if (!Object.hasOwn(rendered, key)) {
+    if (!Object.hasOwn(rendered, key) && (key !== LATEST_MEASUREMENTS || options.withLatestValues)) {
       // a fragment named `__proto__` stays a fragment
       Object.defineProperty(rendered, key, { value, enumerable: true, writable: true, configurable: true })
     }
@@ -307,10 +314,11 @@ function omit(body: Record<string, unknown>, fields: string[]): Record<string, u
 }
 
 /**
- * Fragments the platform derives from `c8y_RequiredAvailability` and device
- * traffic; values a client sends are dropped (verified).
+ * Fragments the platform derives from `c8y_RequiredAvailability`, device
+ * traffic, and measurements (latest values); values a client sends are
+ * dropped (verified).
  */
-const AVAILABILITY_FIELDS = ['c8y_Availability', 'c8y_Connection']
+const DERIVED_FIELDS = ['c8y_Availability', 'c8y_Connection', LATEST_MEASUREMENTS]
 
 const REPRESENTATION = 'com.cumulocity.rest.representation.inventory.ManagedObjectRepresentation'
 // standard properties the platform reads as strings
@@ -474,7 +482,7 @@ function checkCreate(data: TenantData, body: Record<string, unknown>, operation:
  */
 function storeCreated(data: TenantData, body: Record<string, unknown>, owner: string): StoredDocument {
   const externalIds = body.externalIds ?? []
-  const document = createManagedObject(data, omit(body, ['externalIds', ...AVAILABILITY_FIELDS]), owner)
+  const document = createManagedObject(data, omit(body, ['externalIds', ...DERIVED_FIELDS]), owner)
   for (const entry of externalIds as Array<Record<string, unknown>>) {
     addExternalId(data, document.id, String(entry.type), String(entry.externalId))
   }
@@ -530,7 +538,7 @@ function updateManagedObject(data: TenantData, document: StoredDocument, body: R
   if (invalid) {
     return invalid
   }
-  const changes = omit(body, [...SERVER_FIELDS, ...AVAILABILITY_FIELDS])
+  const changes = omit(body, [...SERVER_FIELDS, ...DERIVED_FIELDS])
   const dollar = Object.keys(changes).find((key) => key.startsWith('$'))
   if (dollar) {
     // verified: the platform answers 500 for a `$` key on update
@@ -966,8 +974,7 @@ function lazyValues<V>(collection: Collection<V>): { length: number, slice: (sta
   }
 }
 
-// `withLatestValues` is accepted and ignored: the Latest Measurement feature is
-// a public preview, and a tenant without it (verified) ignores the parameter
+// `withLatestValues` shows `c8y_LatestMeasurements` (list and detail)
 const LIST_PARAMS = ['childAdditionId', 'childAssetId', 'childDeviceId', 'currentPage', 'fragmentType', 'ids', 'onlyRoots', 'owner', 'pageSize', 'q', 'query', 'skipChildrenNames', 'text', 'type', 'withChildren', 'withChildrenCount', 'withGroups', 'withLatestValues', 'withParents', 'withTotalElements', 'withTotalPages']
 const DETAIL_PARAMS = ['skipChildrenNames', 'withChildren', 'withChildrenCount', 'withLatestValues', 'withParents']
 
@@ -1100,6 +1107,8 @@ function inventoryRequest(call: C8yRequest, segments: string[], data: TenantData
     skipChildrenNames: flag(call, 'skipChildrenNames'),
     withParents: flag(call, 'withParents'),
     withChildrenCount: flag(call, 'withChildrenCount'),
+    // verified: an update answer never shows it; create answers are kept the same
+    withLatestValues: method === 'GET' && kind === undefined && flag(call, 'withLatestValues'),
   }
   if (options.withParents) {
     options.parents = parentIndex(data)
