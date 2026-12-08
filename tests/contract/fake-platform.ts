@@ -42,7 +42,9 @@ export interface FakePlatform {
 export function fakePlatform(options: { fork?: boolean } = {}): FakePlatform {
   let clockOffset = 0
   // every stored document is frozen, so a handler that changes one in place fails the run
-  const plain = createWorld({ now: () => Date.now() + clockOffset, freezeDocuments: true, roles: 'enforce' })
+  // a real tenant always lists feature toggles; the features scenario reads
+  // one and checks the order by key (given out of order here)
+  const plain = createWorld({ now: () => Date.now() + clockOffset, freezeDocuments: true, roles: 'enforce', features: [{ key: 'contract.feature.b', active: true }, { key: 'contract.feature.a', active: false, phase: 'PUBLIC_PREVIEW' }] })
   if (options.fork) {
     seedBase(plain)
   }

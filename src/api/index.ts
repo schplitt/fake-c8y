@@ -12,13 +12,14 @@ import { tenantApi } from './tenant'
 import { retention } from './retention'
 import { audit } from './audit'
 import { applicationApi, tenantApplications } from './applications'
+import { features } from './features'
 
 export { UnsupportedRequestError } from './http'
 
 /**
  * Answers a request from the emulated platform APIs (inventory, identity,
  * measurements, events, alarms, operations, bulk operations, new device
- * requests, tenant, retention rules, audit, users).
+ * requests, tenant, retention rules, audit, users, feature toggles).
  * @param call - The request
  * @param segments - Decoded path segments
  * @param data - Data of the request's tenant
@@ -79,6 +80,9 @@ export function platformApi(call: C8yRequest, segments: string[], data: TenantDa
   }
   if (domain === 'audit' && resource === 'auditRecords') {
     return audit(call, segments, data)
+  }
+  if (domain === 'features') {
+    return features(call, segments, data)
   }
   return undefined
 }
