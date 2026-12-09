@@ -323,6 +323,8 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
         const id = created.body.id as string
         const previous = async (query = 'withLatestValues=true') => (await getJson(client, `${MO}/${id}?${query}`)).c8y_PreviousMeasurements
         expect(await previous()).toBeUndefined()
+        // the platform now and then stores the entries a moment after the request answers
+        const settles = async (check: (entries: Json) => void) => eventually(async () => check(await previous()), 10000)
         const measure = async (minute: number, fragments: Json, headers: Record<string, string> = {}) => {
           const res = await client.core.fetch('/measurement/measurements', {
             method: 'POST',
@@ -335,20 +337,20 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
         // after one point an empty fragment, after the second the entry latest
         // had; only for the series the latest-value options select
         await measure(5, { c8y_Prev: { T: { value: 1, unit: 'C', quality: 'good' } }, c8y_NotSelected: { x: { value: 1 } } })
-        expect(await previous()).toEqual({ c8y_Prev: {} })
+        await settles((entries) => expect(entries).toEqual({ c8y_Prev: {} }))
         await measure(6, { c8y_Prev: { T: { value: 2 }, U: { value: 100, unit: 'V' } }, c8y_NotSelected: { x: { value: 2 } } })
-        expect(await previous()).toEqual({ c8y_Prev: { T: { time: time(5), value: 1, unit: 'C', quality: 'good' } } })
+        await settles((entries) => expect(entries).toEqual({ c8y_Prev: { T: { time: time(5), value: 1, unit: 'C', quality: 'good' } } }))
         // a third point shifts it, also an older one (the last to arrive wins)
         await measure(7, { c8y_Prev: { T: { value: 3, time: '2020-01-01T00:00:00.000Z' } } })
-        expect(await previous()).toEqual({ c8y_Prev: { T: { time: time(6), value: 2, unit: 'C', quality: 'good' } } })
+        await settles((entries) => expect(entries).toEqual({ c8y_Prev: { T: { time: time(6), value: 2, unit: 'C', quality: 'good' } } }))
         await measure(1, { c8y_Prev: { T: { value: 4, unit: 'K', extra: 'e' } } })
-        expect(await previous()).toEqual({ c8y_Prev: { T: { time: time(7), value: 3, unit: 'C', quality: 'good' } } })
+        await settles((entries) => expect(entries).toEqual({ c8y_Prev: { T: { time: time(7), value: 3, unit: 'C', quality: 'good' } } }))
         await measure(2, { c8y_Prev: { U: { value: 101 } } })
-        expect(await previous()).toEqual({
+        await settles((entries) => expect(entries).toEqual({
           c8y_Prev: { T: { time: time(7), value: 3, unit: 'C', quality: 'good' }, U: { time: time(6), value: 100, unit: 'V' } },
-        })
+        }))
         await measure(3, { c8y_Prev: { T: { value: 5, unit: null } } })
-        expect((await previous()).c8y_Prev.T).toEqual({ time: time(1), value: 4, unit: 'K', quality: 'good', extra: 'e' })
+        await settles((entries) => expect(entries.c8y_Prev.T).toEqual({ time: time(1), value: 4, unit: 'K', quality: 'good', extra: 'e' }))
 
         // shown only with withLatestValues=true, in the list too; has() does not find it
         expect(await previous('')).toBeUndefined()
@@ -374,10 +376,11 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
             body: JSON.stringify({ measurements: items.map(([minute, value]) => ({ source: { id }, type: `previous-${unique}`, time: time(minute), c8y_Prev: { T: { value } } })) }),
           })
           expect(res.status).toBe(201)
-          return (await previous()).c8y_Prev.T.value
         }
-        expect(await collection([[30, 10], [10, 11]])).toBe(5)
-        expect(await collection([[9, 12], [20, 13], [8, 14]])).toBe(10)
+        await collection([[30, 10], [10, 11]])
+        await settles((entries) => expect(entries.c8y_Prev.T.value).toBe(5))
+        await collection([[9, 12], [20, 13], [8, 14]])
+        await settles((entries) => expect(entries.c8y_Prev.T.value).toBe(10))
 
         // TRANSIENT and CEP store nothing, QUIESCENT does
         for (const mode of ['TRANSIENT', 'CEP']) {
@@ -385,7 +388,7 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
           expect((await previous()).c8y_Prev.T.value).toBe(10)
         }
         await measure(41, { c8y_Prev: { T: { value: 15 } } }, { 'X-Cumulocity-Processing-Mode': 'QUIESCENT' })
-        expect((await previous()).c8y_Prev.T.value).toBe(13)
+        await settles((entries) => expect(entries.c8y_Prev.T.value).toBe(13))
 
         // a client update neither replaces nor removes it, and its answer never shows it
         const before = await previous()
@@ -414,7 +417,7 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
         expect((await api(client, 'PUT', enabled, { value: 'false' })).status).toBe(200)
         await measure(51, { c8y_Prev: { T: { value: 17 } } })
         // the entry from before, not the unselected point
-        expect((await previous()).c8y_Prev.T.value).toBe(15)
+        await settles((entries) => expect(entries.c8y_Prev.T.value).toBe(15))
       } finally {
         await client.core.fetch(`/tenant/options/${category}/${encodeURIComponent('c8y_Prev.*')}`, { method: 'DELETE' }).catch(() => {})
         if (original.status === 200) {
@@ -447,9 +450,12 @@ export const inventoryDetailsScenarios: ContractScenario[] = [
           })
           expect(res.status).toBe(201)
           // the newest point is the latest; a series without an earlier entry gets none, also when it repeats
-          const mo = await getJson(client, `${MO}/${id}?withLatestValues=true`)
-          expect(mo.c8y_LatestMeasurements.c8y_PrevNew.T).toEqual({ time: time(5), value: latest, unit: null })
-          expect(mo.c8y_PreviousMeasurements).toEqual({ c8y_PrevNew: {} })
+          // (the platform now and then stores the entries a moment after the request answers)
+          await eventually(async () => {
+            const mo = await getJson(client, `${MO}/${id}?withLatestValues=true`)
+            expect(mo.c8y_LatestMeasurements.c8y_PrevNew.T).toEqual({ time: time(5), value: latest, unit: null })
+            expect(mo.c8y_PreviousMeasurements).toEqual({ c8y_PrevNew: {} })
+          }, 10000)
         }
         // the count does not find it by fragmentType either, like the list
         for (const [fragment, expected] of [['c8y_PreviousMeasurements', 0], ['c8y_LatestMeasurements', 3]] as const) {
