@@ -551,6 +551,26 @@ describe('generated measurements', () => {
     expect((await call(world, 'GET', `/measurement/measurements/${id}`)).status).toBe(405)
   })
 
+  it('deletes a generated document by id only when source and time match', async () => {
+    const world = createWorld({ now: () => T0 })
+    const device = world.device()
+    const other = world.device()
+    world.seed({ measurementGenerators: [{ source: device, type: 't', from: new Date(T0 - 2 * HOUR).toISOString(), to: new Date(T0).toISOString(), interval: '1h', series: [{ fragment: 'f', series: 's', value: 1 }] }] })
+    const entry = world.snapshot().tenants[0]!.measurementGenerators![0]!
+    const id = measurementId(entry.idStart + 1, 'scattered')
+    const time = new Date(T0 - HOUR).toISOString()
+    expect(world.db.measurements.get(id)).toMatchObject({ time, source: { id: device } })
+    const sameInstant = encodeURIComponent(new Date(T0 - HOUR).toISOString().replace('Z', '+00:00'))
+    for (const query of [`source=${other}`, 'source=', `source=${device}&time=${encodeURIComponent(new Date(T0).toISOString())}`]) {
+      expect((await call(world, 'DELETE', `/measurement/measurements/${id}?${query}`)).status, query).toBe(404)
+    }
+    expect((await call(world, 'DELETE', `/measurement/measurements/${id}?time=${sameInstant}`)).status).toBe(400)
+    expect((await call(world, 'DELETE', `/measurement/measurements/${id}?source=${device}&time=foo`)).status).toBe(422)
+    expect(world.db.measurements.get(id)).toBeDefined()
+    expect((await call(world, 'DELETE', `/measurement/measurements/${id}?source=${device}&time=${sameInstant}`)).status).toBe(204)
+    expect(world.db.measurements.get(id)).toBeUndefined()
+  })
+
   it('take given measurement ids around their blocks', async () => {
     const world = createWorld({ now: () => T0 })
     const device = world.device()

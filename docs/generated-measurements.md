@@ -65,7 +65,7 @@ A series value is a constant, a deterministic function `(time, index) => number`
 ## Writes
 
 - **POST** stores the document as usual. Its id comes after every reserved block.
-- **Delete by id** of a generated document that exists now: a point tombstone, 204, and a DELETE notification. A gap, an already deleted document, or a point a live generator has not reached yet: 404.
+- **Delete by id** of a generated document that exists now: a point tombstone, 204, and a DELETE notification. A gap, an already deleted document, or a point a live generator has not reached yet: 404. A `source` or `time` in the request must match the document, else 404 and no tombstone.
 - **Delete by filter** deletes the stored matches and, if it covers generated documents, adds one range tombstone. Equal bounds are widened to the hour first, as on the platform. The deleted documents are listed (to publish them in list order) only when a Notification 2.0 subscription of the tenant may receive measurement notifications of the filter's source; otherwise the cost does not depend on how many documents the range covers.
 - **Deleting a managed object** adds a range tombstone for its source without `until`: its generated history goes, including points a live generator would add later.
 
