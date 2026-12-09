@@ -110,10 +110,14 @@ function checkDates(call: C8yRequest, endpoint: C8yEndpoint): Response | undefin
   for (const name of DATE_PARAMS) {
     const value = call.query[name]
     if (value !== undefined && known.includes(name) && Number.isNaN(parsePlatformDate(value))) {
-      return Response.json({ error: `${value} is not a valid date./Invalid Data`, info: 'https://cumulocity.com/api/core/' }, { status: 422 })
+      return invalidDate(value)
     }
   }
   return undefined
+}
+
+function invalidDate(value: string): Response {
+  return Response.json({ error: `${value} is not a valid date./Invalid Data`, info: 'https://cumulocity.com/api/core/' }, { status: 422 })
 }
 
 /**
@@ -1496,9 +1500,26 @@ export function documents(call: C8yRequest, segments: string[], data: TenantData
     return Response.json(renderDocument(data, resource, result))
   }
   if (method === 'DELETE' && (resource.collection === 'measurements' || resource.collection === 'events')) {
-    checkQuery(`DELETE ${detail}` as C8yEndpoint, call, [])
+    const measurements = resource.collection === 'measurements'
+    checkQuery(`DELETE ${detail}` as C8yEndpoint, call, measurements ? ['source', 'time'] : [])
+    const generated = measurements && !document ? generatedView(data)?.get(id) : undefined
+    if (measurements) {
+      // verified: the time is checked first, then that it comes with a source;
+      // both must match the measurement, else 404 and nothing is deleted
+      const { source, time } = call.query
+      const at = time === undefined ? undefined : parsePlatformDate(time)
+      if (time !== undefined && Number.isNaN(at)) {
+        return invalidDate(time)
+      }
+      if (time !== undefined && source === undefined) {
+        return apiError(400, 'measurements/Bad Request', 'Parameter \'time\' requires parameter \'source\'')
+      }
+      const target = document ?? generated
+      if (target && ((source !== undefined && sourceId(target) !== source) || (at !== undefined && parseIsoTime(target.time) !== at))) {
+        return notFound(resource, id)
+      }
+    }
     if (!document || !collection.delete(id)) {
-      const generated = resource.collection === 'measurements' ? generatedView(data)?.get(id) : undefined
       if (generated) {
         data.measurementTombstones.set(id, { kind: 'point', id, document: generated })
         publish(data, resource, 'DELETE', generated)

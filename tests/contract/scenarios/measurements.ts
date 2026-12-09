@@ -712,4 +712,55 @@ export const measurementsConformanceScenarios: ContractScenario[] = [
       })
     },
   },
+  {
+    name: 'measurements: delete by id checks source and time',
+    verifies: ['measurement-delete-by-id-source-time'],
+    async run({ client, unique, settle }) {
+      const { data: device } = await client.inventory.create({ name: `mds-${unique}`, c8y_IsDevice: {} })
+      const { data: other } = await client.inventory.create({ name: `mds2-${unique}`, c8y_IsDevice: {} })
+      const type = `mds-${unique}`
+      const ids: string[] = []
+      for (const time of [at(1), at(2), at(3), at(4), at(0)]) {
+        const res = await call(client, 'POST', '/measurement/measurements', { source: { id: device.id }, type, time, c8y_T: { T: { value: 1 } } })
+        expect(res.status).toBe(201)
+        ids.push(res.json.id)
+      }
+      const [first, second, third, fourth, midnight] = ids as [string, string, string, string, string]
+      const kept = async () => (await call(client, 'GET', `/measurement/measurements?source=${device.id}&pageSize=100&revert=false&dateFrom=2026-01-01&dateTo=2026-01-02`)).json.measurements.map((measurement: any) => measurement.id)
+      const del = async (id: string, params: string, status: number) => {
+        const res = await call(client, 'DELETE', `/measurement/measurements/${id}${params ? `?${params}` : ''}`)
+        expect(res.status, `${id}?${params}`).toBe(status)
+        return res
+      }
+      await eventually(async () => {
+        expect(await kept()).toEqual([midnight, first, second, third, fourth])
+      })
+
+      // the time is checked first: no date answers 422, also without a source and for an unknown id
+      for (const value of ['foo', '', '2026-01-01T01:00:00', '2026-01-01Z', '1767229200000']) {
+        expect((await del(first, `source=${device.id}&time=${q(value)}`, 422)).json.error, value).toBe(`${value} is not a valid date./Invalid Data`)
+      }
+      expect((await del(first, 'time=foo', 422)).json.error).toBe('foo is not a valid date./Invalid Data')
+      expect((await del('999999999999', 'time=foo', 422)).json.error).toBe('foo is not a valid date./Invalid Data')
+      // then a valid time needs a source
+      for (const id of [first, '999999999999']) {
+        expect((await del(id, `time=${q(at(1))}`, 400)).json).toMatchObject({ error: 'measurements/Bad Request', message: 'Parameter \'time\' requires parameter \'source\'' })
+      }
+      // a source or time the measurement does not have: 404, nothing deleted
+      expect((await del(second, `source=${other.id}`, 404)).json.error).toBe('measurement/Not Found')
+      await del(second, 'source=', 404)
+      await del(third, `source=${device.id}&time=${q(at(4))}`, 404)
+      await settle(2000)
+      expect(await kept()).toEqual([midnight, first, second, third, fourth])
+
+      // no parameters, its own source, the same instant in another zone, a bare date at midnight UTC
+      await del(first, '', 204)
+      await del(second, `source=${device.id}`, 204)
+      await del(third, `source=${device.id}&time=${q('2026-01-01T05:00:00+02:00')}`, 204)
+      await del(midnight, `source=${device.id}&time=2026-01-01`, 204)
+      await eventually(async () => {
+        expect(await kept()).toEqual([fourth])
+      })
+    },
+  },
 ]
