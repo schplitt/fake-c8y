@@ -89,15 +89,18 @@ export const alarmsUpsertScenarios: ContractScenario[] = [
       const { data: device } = await client.inventory.create({ name: `upv-${unique}`, c8y_IsDevice: {} })
       const type = `upv-${unique}`
       const upsert = (body: unknown, headers: Record<string, string> = {}) => api(client, 'POST', '/alarm/alarms/upsert', body, headers)
-      const rejected = async (body: unknown, status: number, error: string, message?: string) => {
+      const rejected = async (body: unknown, status: number, error: string, message?: string | RegExp) => {
         const answer = await upsert(body)
         expect(answer.status, JSON.stringify(body)).toBe(status)
         expect(answer.body.error, JSON.stringify(body)).toBe(error)
-        if (message !== undefined) {
+        if (typeof message === 'string') {
           expect(answer.body.message, JSON.stringify(body)).toContain(message)
+        } else if (message !== undefined) {
+          expect(answer.body.message, JSON.stringify(body)).toMatch(message)
         }
       }
-      await rejected({}, 422, 'undefined/validationError', 'upsert.upsertRepresentation.source: is required')
+      // without both, the platform names one of them, not always the same
+      await rejected({}, 422, 'undefined/validationError', /upsert\.upsertRepresentation\.(?:source|type): is required/)
       await rejected({ source: null, type }, 422, 'undefined/validationError', 'upsert.upsertRepresentation.source: is required')
       await rejected({ source: {} }, 422, 'undefined/validationError', 'upsert.upsertRepresentation.type: is required')
       await rejected({ source: { id: null }, type }, 422, 'undefined/validationError', 'upsert.upsertRepresentation.source.id: is required')
